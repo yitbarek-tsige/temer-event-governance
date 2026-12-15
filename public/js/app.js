@@ -1,0 +1,17 @@
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n)||'#888',COL=['#0E6B57','#B8892B','#10243A','#B3261E','#6B7F94'];
+function draw(c){const L=JSON.parse(c.dataset.labels),V=JSON.parse(c.dataset.values),r=devicePixelRatio||1,w=c.clientWidth,h=c.clientHeight;c.width=w*r;c.height=h*r;const x=c.getContext('2d');x.scale(r,r);x.font='13px system-ui';x.fillStyle=getComputedStyle(document.body).color;
+ const t=V.reduce((a,b)=>a+b,0);if(!t){x.fillText('No data yet',10,20);return}
+ if(c.dataset.chart==='donut'){let a=-Math.PI/2;V.forEach((v,i)=>{const d=v/t*2*Math.PI;x.beginPath();x.moveTo(90,h/2);x.arc(90,h/2,80,a,a+d);x.fillStyle=COL[i%5];x.fill();a+=d;x.fillStyle=COL[i%5];x.fillRect(190,20+i*22,12,12);x.fillStyle=getComputedStyle(document.body).color;x.fillText(`${L[i]}: ${v}`,208,31+i*22)});
+  x.beginPath();x.arc(90,h/2,40,0,7);x.fillStyle=getComputedStyle(document.body).backgroundColor==='rgba(0, 0, 0, 0)'?'#fff':getComputedStyle(document.querySelector('.card')).backgroundColor;x.fill()}
+ else{const m=Math.max(...V),bw=w/V.length;V.forEach((v,i)=>{const bh=(h-50)*v/m;x.fillStyle=COL[i%5];x.fillRect(i*bw+8,h-30-bh,bw-16,bh);x.fillStyle=getComputedStyle(document.body).color;x.fillText(L[i],i*bw+8,h-10);x.fillText(Number(v).toLocaleString(),i*bw+8,h-34-bh)})}}
+document.querySelectorAll('canvas[data-chart]').forEach(draw);
+const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAll('.fs')];let s=0,key='temer_'+f.dataset.draft;
+ try{const d=JSON.parse(localStorage[key]||'{}');for(const[k,v]of Object.entries(d)){const i=f.elements[k];if(i)i.type==='checkbox'?i.checked=v:i.value=v}}catch{}
+ const save=()=>{try{const d={};[...f.elements].forEach(i=>{if(i.name&&i.name[0]!=='_')d[i.name]=i.type==='checkbox'?i.checked:i.value});localStorage[key]=JSON.stringify(d)}catch{}};
+ const show=()=>{steps.forEach((e,i)=>e.classList.toggle('on',i===s));document.getElementById('bk').style.display=s?'':'none';const n=document.getElementById('nx');n.textContent=s<2?'Next':'Save brief';n.type=s<2?'button':'submit'};
+ document.getElementById('nx').onclick=e=>{if(s<2){e.preventDefault();s++;show()}};document.getElementById('bk').onclick=()=>{s--;show()};
+ f.addEventListener('submit',()=>{try{localStorage.removeItem(key)}catch{}});
+ const prev=async()=>{if(!f.event_date.value)return;const r=await fetch('/events/preview',{method:'POST',headers:{'X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content,Accept:'application/json'},body:new FormData(f)});if(!r.ok)return;const p=await r.json();
+  const e=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML};
+  document.getElementById('prev').innerHTML=`<div class=ok>Required approval: <span class="lvl l${p.level}">Level ${p.level}</span> (locked)<div class=muted>${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+p.flags.map(i=>`<div class=warn>Protected period: ${e(i)}. CSCO approval needed.</div>`).join('')+(p.fastingDefault?'<div class=warn>Fasting day: offer a yetsom meal.</div>':'')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
+ f.addEventListener('change',()=>{save();prev()});show();prev()}

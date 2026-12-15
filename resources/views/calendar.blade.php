@@ -1,0 +1,2 @@
+@extends('layout')@section('c')<h2>Central Calendar</h2>@foreach($clash as $c)<div class="warn">{{ $c }}</div>@endforeach @foreach($ev as $e)<div class="card"><b>{{ $e->title }}</b> <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
+<div class="muted">{{ $e->event_date }} {{ $e->start_time }}-{{ $e->end_time }} · {{ $e->venue_name ?: 'No room set' }} · {{ $e->cal_status }}</div></div>@endforeach @endsection
