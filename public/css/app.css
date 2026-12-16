@@ -107,6 +107,159 @@ h2 {
     padding: 14px;
     margin-bottom: 12px;
 }
+.row-card {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    min-height: 56px;
+    padding: 10px 12px;
+    margin-top: 8px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--card);
+    color: var(--tx);
+    text-decoration: none;
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease,
+        transform 80ms ease;
+}
+.row-card:hover {
+    border-color: var(--pine);
+    background: color-mix(in srgb, var(--pine) 8%, var(--card));
+}
+.row-card:active {
+    background: color-mix(in srgb, var(--pine) 16%, var(--card));
+    transform: scale(0.99);
+}
+.row-card:focus-visible,
+.summary-link:focus-visible,
+.summary-item:focus-visible {
+    outline: 3px solid var(--brass);
+    outline-offset: 2px;
+}
+.row-card-main {
+    display: flex;
+    flex: 1;
+    flex-direction: column;
+    gap: 2px;
+    min-width: 0;
+}
+.row-card-title {
+    overflow: hidden;
+    font-weight: 700;
+    text-overflow: ellipsis;
+}
+.row-card-meta {
+    color: var(--tx);
+    font-size: 13px;
+    opacity: 0.72;
+}
+.row-card-side {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 8px;
+}
+.row-card-status {
+    max-width: 100px;
+    overflow: hidden;
+    font-size: 13px;
+    text-align: right;
+    text-overflow: ellipsis;
+}
+.row-card-chevron {
+    color: var(--pine-text);
+    font-size: 24px;
+    font-weight: 700;
+    line-height: 1;
+}
+.calendar-row .row-card-side {
+    flex-wrap: wrap;
+}
+.dashboard-summary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+}
+.summary-card {
+    display: block;
+    color: var(--tx);
+    text-decoration: none;
+}
+.summary-card.summary-link,
+.summary-link {
+    transition:
+        background-color 120ms ease,
+        border-color 120ms ease,
+        transform 80ms ease;
+}
+.summary-card.summary-link:hover,
+.summary-list-card:hover {
+    border-color: var(--pine);
+    background: color-mix(in srgb, var(--pine) 8%, var(--card));
+}
+.summary-card.summary-link:active,
+.summary-list-card:active {
+    background: color-mix(in srgb, var(--pine) 16%, var(--card));
+    transform: scale(0.99);
+}
+.summary-link {
+    display: flex;
+    flex-direction: column;
+    color: inherit;
+    text-decoration: none;
+}
+.summary-link b {
+    font-size: 22px;
+}
+.summary-item {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 10px;
+    padding-top: 8px;
+    border-top: 1px solid var(--line);
+    color: var(--tx);
+    text-decoration: none;
+}
+.summary-item > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+.approval-item {
+    margin-bottom: 12px;
+}
+.approval-decision {
+    margin: 8px 0 0;
+}
+@media (max-width: 520px) {
+    .dashboard-summary {
+        grid-template-columns: 1fr;
+        gap: 0;
+    }
+    .row-card {
+        gap: 8px;
+        padding: 10px;
+    }
+    .row-card-side {
+        gap: 6px;
+    }
+    .row-card-status {
+        max-width: 76px;
+    }
+    .row-card-meta {
+        font-size: 12px;
+    }
+    .calendar-row .row-card-side {
+        max-width: 115px;
+    }
+}
 label {
     display: block;
     margin: 10px 0 4px;
@@ -131,6 +284,24 @@ button {
     border: 0;
     font-weight: 700;
     margin-top: 10px;
+}
+.button-link {
+    display: block;
+    min-height: 48px;
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 8px;
+    background: var(--pine);
+    color: var(--ink);
+    font-weight: 700;
+    text-align: center;
+    text-decoration: none;
+}
+.button-link:hover {
+    background: color-mix(in srgb, var(--pine) 86%, var(--ink));
+}
+.button-link:active {
+    transform: scale(0.99);
 }
 button.alt {
     background: transparent;

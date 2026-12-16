@@ -1,2 +1,14 @@
-@extends('layout')@section('c')<h2>Central Calendar</h2>@foreach($clash as $c)<div class="warn">{{ $c }}</div>@endforeach @foreach($ev as $e)<div class="card"><b>{{ $e->title }}</b> <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
-<div class="muted">{{ $e->event_date }} {{ $e->start_time }}-{{ $e->end_time }} · {{ $e->venue_name ?: 'No room set' }} · {{ $e->cal_status }}</div></div>@endforeach @endsection
+@extends('layout')@section('c')<h2>Central Calendar</h2>@foreach($clash as $c)<div class="warn">{{ $c }}</div>@endforeach
+@forelse($ev as $e)
+<a class="row-card calendar-row" href="/events/{{ $e->id }}">
+    <span class="row-card-main">
+        <span class="row-card-title">{{ $e->title }}</span>
+        <span class="row-card-meta">{{ $e->event_date }} {{ $e->start_time }}-{{ $e->end_time }} · {{ $e->venue_name ?: 'No room set' }}</span>
+    </span>
+    <span class="row-card-side">
+        <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
+        <span class="row-card-status">{{ $e->cal_status }}</span>
+        <span class="row-card-chevron" aria-hidden="true">›</span>
+    </span>
+</a>
+@empty<p class="muted">No events scheduled.</p>@endforelse @endsection

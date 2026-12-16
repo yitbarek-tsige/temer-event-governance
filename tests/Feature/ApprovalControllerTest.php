@@ -45,8 +45,11 @@ class ApprovalControllerTest extends TestCase
         $inbox = $this->actingAs($approver)->get('/inbox')->assertOk();
         $this->assertCount(1, $inbox->viewData('rows'));
         $this->assertSame(2, $inbox->viewData('rows')->first()->round);
+        $inbox->assertSee('class="row-card"', false)->assertSee('href="/events/'.$eventId.'"', false);
         $dashboard = $this->actingAs($approver)->get('/')->assertOk();
         $this->assertSame(1, $dashboard->viewData('waiting'));
+        $this->assertCount(1, $dashboard->viewData('waitingItems'));
+        $this->assertSame($eventId, $dashboard->viewData('waitingItems')->first()->id);
 
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
