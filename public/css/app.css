@@ -171,6 +171,7 @@ button.bad {
 }
 .l3 {
     background: var(--ink);
+    color: var(--tx);
 }
 .warn {
     border-left: 4px solid var(--bad);
