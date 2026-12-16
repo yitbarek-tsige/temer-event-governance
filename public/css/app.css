@@ -2,19 +2,37 @@
     --ink: #202b12;
     --pine: #7b9c2c;
     --pine-text: #526a1c;
+    --pine-deep: #526a1c;
     --brass: #b39344;
-    --mist: #f5f6ef;
+    --olive: #9c943c;
+    --mist: #f4f5ef;
     --card: #fff;
-    --bad: #b3261e;
+    --card-raised: #fff;
+    --pine-soft: #edf2e2;
+    --brass-soft: #f5f0e3;
+    --bad: #765d25;
     --line: #dfe3d2;
     --tx: #303821;
+    --muted: #65704f;
+    --shadow: 0 2px 8px rgba(32, 43, 18, 0.06);
+    --shadow-hover: 0 5px 16px rgba(32, 43, 18, 0.1);
 }
 @media (prefers-color-scheme: dark) {
     :root {
-        --mist: #15190f;
-        --card: #202618;
+        --ink: #171f10;
+        --pine-text: #b8cf82;
+        --pine-deep: #526a1c;
+        --mist: #171b13;
+        --card: #20261a;
+        --card-raised: #252c1e;
+        --pine-soft: #29351e;
+        --brass-soft: #383321;
+        --bad: #d3b86e;
         --line: #39432c;
-        --tx: #e7ebdd;
+        --tx: #e8ebdf;
+        --muted: #b0b99f;
+        --shadow: 0 2px 10px rgba(0, 0, 0, 0.16);
+        --shadow-hover: 0 5px 18px rgba(0, 0, 0, 0.24);
     }
 }
 * {
@@ -36,7 +54,7 @@ body {
 header {
     position: sticky;
     top: 0;
-    background: var(--ink);
+    background: linear-gradient(110deg, var(--ink), #303b1d);
     color: #fff;
     display: flex;
     align-items: center;
@@ -55,6 +73,9 @@ header {
     font-size: 20px;
     font-weight: 700;
     letter-spacing: 0.01em;
+}
+.brand span {
+    white-space: nowrap;
 }
 .brand img {
     display: block;
@@ -79,33 +100,44 @@ nav {
     left: 0;
     right: 0;
     display: flex;
-    background: var(--card);
+    background: var(--card-raised);
     border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 16px rgba(32, 43, 18, 0.06);
     padding-bottom: env(safe-area-inset-bottom);
 }
 nav a {
     flex: 1;
+    min-width: 0;
     text-align: center;
-    padding: 14px 4px;
+    padding: 14px 2px;
     min-height: 48px;
     color: var(--tx);
     text-decoration: none;
     font-size: 13px;
+    transition:
+        color 140ms ease,
+        background-color 140ms ease;
+}
+nav a:hover {
+    color: var(--pine-text);
+    background: var(--pine-soft);
 }
 nav a.on {
     color: var(--pine-text);
     font-weight: 700;
-    box-shadow: inset 0 3px var(--brass);
+    box-shadow: inset 0 3px var(--olive);
+    background: var(--pine-soft);
 }
 h2 {
     margin: 8px 0 12px;
 }
 .card {
-    background: var(--card);
+    background: var(--card-raised);
     border: 1px solid var(--line);
-    border-radius: 10px;
+    border-radius: 12px;
     padding: 14px;
     margin-bottom: 12px;
+    box-shadow: var(--shadow);
 }
 .row-card {
     display: flex;
@@ -117,27 +149,35 @@ h2 {
     padding: 10px 12px;
     margin-top: 8px;
     border: 1px solid var(--line);
-    border-radius: 10px;
-    background: var(--card);
+    border-radius: 11px;
+    background: var(--card-raised);
     color: var(--tx);
     text-decoration: none;
     transition:
         background-color 120ms ease,
         border-color 120ms ease,
+        box-shadow 120ms ease,
         transform 80ms ease;
 }
 .row-card:hover {
     border-color: var(--pine);
-    background: color-mix(in srgb, var(--pine) 8%, var(--card));
+    background: var(--pine-soft);
+    box-shadow: var(--shadow-hover);
 }
 .row-card:active {
-    background: color-mix(in srgb, var(--pine) 16%, var(--card));
+    background: color-mix(in srgb, var(--pine) 18%, var(--card));
     transform: scale(0.99);
 }
 .row-card:focus-visible,
 .summary-link:focus-visible,
-.summary-item:focus-visible {
-    outline: 3px solid var(--brass);
+.summary-item:focus-visible,
+.button-link:focus-visible,
+button:focus-visible,
+nav a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+    outline: 3px solid var(--olive);
     outline-offset: 2px;
 }
 .row-card-main {
@@ -153,9 +193,8 @@ h2 {
     text-overflow: ellipsis;
 }
 .row-card-meta {
-    color: var(--tx);
+    color: var(--muted);
     font-size: 13px;
-    opacity: 0.72;
 }
 .row-card-side {
     display: flex;
@@ -195,16 +234,18 @@ h2 {
     transition:
         background-color 120ms ease,
         border-color 120ms ease,
+        box-shadow 120ms ease,
         transform 80ms ease;
 }
 .summary-card.summary-link:hover,
 .summary-list-card:hover {
     border-color: var(--pine);
-    background: color-mix(in srgb, var(--pine) 8%, var(--card));
+    background: var(--pine-soft);
+    box-shadow: var(--shadow-hover);
 }
 .summary-card.summary-link:active,
 .summary-list-card:active {
-    background: color-mix(in srgb, var(--pine) 16%, var(--card));
+    background: color-mix(in srgb, var(--pine) 18%, var(--card));
     transform: scale(0.99);
 }
 .summary-link {
@@ -259,6 +300,10 @@ h2 {
     .calendar-row .row-card-side {
         max-width: 115px;
     }
+    nav a {
+        font-size: 11px;
+        letter-spacing: -0.02em;
+    }
 }
 label {
     display: block;
@@ -275,15 +320,48 @@ button {
     padding: 10px;
     border: 1px solid var(--line);
     border-radius: 8px;
-    background: var(--card);
+    background: var(--card-raised);
     color: var(--tx);
 }
+input,
+select,
+textarea {
+    transition:
+        border-color 140ms ease,
+        box-shadow 140ms ease,
+        background-color 140ms ease;
+}
+input:hover,
+select:hover,
+textarea:hover {
+    border-color: color-mix(in srgb, var(--pine) 55%, var(--line));
+}
+input:focus,
+select:focus,
+textarea:focus {
+    border-color: var(--pine-text);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--pine) 18%, transparent);
+}
 button {
-    background: var(--pine);
-    color: var(--ink);
+    background: var(--pine-deep);
+    color: #fff;
     border: 0;
     font-weight: 700;
     margin-top: 10px;
+    cursor: pointer;
+    box-shadow: 0 2px 5px rgba(32, 43, 18, 0.12);
+    transition:
+        background-color 140ms ease,
+        box-shadow 140ms ease,
+        transform 80ms ease;
+}
+button:hover {
+    background: var(--ink);
+    box-shadow: var(--shadow-hover);
+}
+button:active {
+    transform: translateY(1px);
+    box-shadow: none;
 }
 .button-link {
     display: block;
@@ -291,25 +369,44 @@ button {
     margin-top: 10px;
     padding: 10px;
     border-radius: 8px;
-    background: var(--pine);
-    color: var(--ink);
+    background: var(--pine-deep);
+    color: #fff;
     font-weight: 700;
     text-align: center;
     text-decoration: none;
+    box-shadow: 0 2px 5px rgba(32, 43, 18, 0.12);
+    transition:
+        background-color 140ms ease,
+        box-shadow 140ms ease,
+        transform 80ms ease;
 }
 .button-link:hover {
-    background: color-mix(in srgb, var(--pine) 86%, var(--ink));
+    background: var(--ink);
+    box-shadow: var(--shadow-hover);
 }
 .button-link:active {
-    transform: scale(0.99);
+    transform: translateY(1px);
+    box-shadow: none;
 }
 button.alt {
-    background: transparent;
+    background: var(--pine-soft);
     color: var(--pine-text);
     border: 1px solid var(--pine);
+    box-shadow: none;
+}
+button.alt:hover {
+    background: color-mix(in srgb, var(--pine) 20%, var(--card));
+    border-color: var(--pine-text);
+    color: var(--pine-text);
 }
 button.bad {
     background: var(--bad);
+    color: #fff;
+}
+@media (prefers-color-scheme: dark) {
+    button.bad {
+        color: var(--ink);
+    }
 }
 .row {
     display: flex;
@@ -335,25 +432,33 @@ button.bad {
     background: var(--brass);
     color: var(--ink);
     font-weight: 700;
+    letter-spacing: 0.01em;
 }
 .l1 {
-    background: var(--pine);
-    color: var(--ink);
+    background: var(--pine-deep);
+    color: #fff;
 }
 .l3 {
     background: var(--ink);
-    color: var(--tx);
+    color: #fff;
 }
 .warn {
+    border: 1px solid color-mix(in srgb, var(--bad) 32%, var(--line));
     border-left: 4px solid var(--bad);
     padding: 8px 12px;
     margin: 8px 0;
-    background: rgba(179, 38, 30, 0.08);
+    border-radius: 8px;
+    background: var(--brass-soft);
+    color: var(--tx);
 }
 .ok {
+    border: 1px solid color-mix(in srgb, var(--pine) 28%, var(--line));
     border-left: 4px solid var(--pine);
     padding: 8px 12px;
     margin: 8px 0;
+    border-radius: 8px;
+    background: var(--pine-soft);
+    color: var(--tx);
 }
 .sla {
     font-weight: 700;
@@ -366,13 +471,14 @@ button.bad {
     margin: 4px 0;
     padding: 3px 8px;
     border-radius: 999px;
-    background: var(--brass);
+    background: var(--brass-soft);
     color: var(--ink);
+    border: 1px solid color-mix(in srgb, var(--brass) 50%, var(--line));
     font-size: 13px;
     font-weight: 700;
 }
 .muted {
-    opacity: 0.7;
+    color: var(--muted);
     font-size: 14px;
 }
 #toast {
@@ -389,6 +495,26 @@ button.bad {
 header a,
 nav a {
     color: inherit;
+}
+main a:not(.row-card):not(.summary-link):not(.summary-item):not(.button-link) {
+    color: var(--pine-text);
+    text-underline-offset: 3px;
+}
+main a:not(.row-card):not(.summary-link):not(.summary-item):not(.button-link):hover {
+    color: var(--olive);
+}
+main a:focus-visible {
+    outline: 3px solid var(--olive);
+    outline-offset: 2px;
+}
+nav button {
+    background: transparent;
+    box-shadow: none;
+}
+nav button:hover,
+nav button:active {
+    background: var(--pine-soft);
+    box-shadow: none;
 }
 header nav {
     position: static;
@@ -417,4 +543,16 @@ th {
     padding: 6px;
     border-bottom: 1px solid var(--line);
     text-align: left;
+}
+th {
+    color: var(--pine-text);
+    font-weight: 700;
+}
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        scroll-behavior: auto !important;
+        transition-duration: 0.01ms !important;
+    }
 }
