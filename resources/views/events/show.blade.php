@@ -1,18 +1,98 @@
-@extends('layout')@php($u=auth()->user())@php($isOwner=$e->owner_id==$u->id)@section('c')
-<h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2><div class="muted">{{ $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
-@foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach @foreach($ev['flags'] as $f)<div class="warn">Protected period: {{ $f }}. CSCO approval needed.</div>@endforeach
-<div class="card"><b>Approval path</b>@forelse($approvals as $a)<div>Step {{ $a->seq }}: {{ $a->role }} ({{ $a->kind }}, {{ $a->why }}) <b>{{ $a->status }}</b>@if($a->status=='Pending'&&$a->due_at)<span class="sla {{ $a->due_at<now()?'late':'' }}">{{ $a->due_at<now()?' overdue':' due '.substr($a->due_at,0,10) }}</span>@endif @if($a->escalated_at) <span class="muted">escalated</span>@endif</div>@empty<p class="muted">Not submitted yet.</p>@endforelse
-@if($isOwner&&$approvals->contains(fn($a)=>$a->status=='Pending'&&$a->due_at&&$a->due_at<now()))<form method="post" action="/events/{{ $e->id }}/escalate">@csrf<button class="alt">Refer to approver's line manager</button></form>@endif</div>
-@if($isOwner&&in_array($e->status,['Draft','Rejected']))<div class="card"><b>Quotes ({{ count($quotes) }} of {{ $ev['quotes'] }} needed)</b>@foreach($quotes as $q)<div>{{ $q->vendor }}: {{ number_format($q->amount) }}</div>@endforeach
-<form method="post" action="/events/{{ $e->id }}/quote" enctype="multipart/form-data">@csrf<input name="vendor" placeholder="Vendor"><input name="amount" type="number" placeholder="Amount"><input type="file" name="file"><button class="alt">Add quote</button></form>
-<b>HSE risk assessment</b> {{ $e->risk_file ? 'uploaded' : 'not uploaded' }}<form method="post" action="/events/{{ $e->id }}/risk" enctype="multipart/form-data">@csrf<input type="file" name="file"><button class="alt">Upload</button></form>
-<form method="post" action="/events/{{ $e->id }}/submit">@csrf @if($ev['exception'])<label>Exception reason (lead time not met)<textarea name="exception_reason"></textarea></label>@endif<button>Submit for approval</button></form></div>@endif
-@if($e->status=='Approved')<div class="card"><b>Registration</b>@if($e->photo_filming)<p>Photos or video will be taken at this event.</p>@endif<form method="post" action="/events/{{ $e->id }}/register">@csrf<label class="chk"><input type="checkbox" name="photo_optout" @checked($mine&&$mine->photo_optout)> Don't include me in photos or video</label><button>{{ $mine?'Update':'Register' }}</button></form>
-@if($mine)<form method="post" action="/events/{{ $e->id }}/absence">@csrf<button class="alt">I can't attend (2 working days notice)</button></form>@endif
-@if($e->external_public&&!$e->comms_cleared&&$u->hasAny(['comms']))<form method="post" action="/events/{{ $e->id }}/comms">@csrf<button>Clear for public listing</button></form>@endif
-@if($u->hasAny(['ld_manager'])&&!$e->delivery_confirmed)<form method="post" action="/events/{{ $e->id }}/delivery">@csrf<button class="alt">Confirm provider delivery (unlocks payment)</button></form>@endif
-Payment: {{ $e->delivery_confirmed?'unlocked':'locked until L&D delivery confirmation' }}</div>@endif
-@if($isOwner&&in_array($e->status,['Approved','Completed']))<div class="card"><b>Attendance</b>@foreach($regs as $g)<form method="post" action="/events/{{ $e->id }}/attend" class="row">@csrf<input type="hidden" name="reg" value="{{ $g->id }}"><span>{{ $g->name??$g->guest_name }}{{ $g->photo_optout?' (no photos)':'' }}</span><button name="present" value="1">Present</button><button class="bad" name="present" value="0">No-show</button></form>@endforeach</div>
-<div class="card"><b>Post-event report (10 working days)</b>@if($report)<p>Saved. Cost per participant: {{ $report->attendance&&$report->actual_cost?number_format($report->actual_cost/$report->attendance):'n/a' }} ETB</p>@endif
-<form method="post" action="/events/{{ $e->id }}/report">@csrf<label>Attendance<input name="attendance" type="number" required></label><label>No-shows<input name="no_shows" type="number" required></label><label>Feedback summary<textarea name="feedback_summary"></textarea></label>
-@if($e->level>1)<label>Actual cost (ETB)<input name="actual_cost" type="number"></label><label>Outcome measure<input name="outcome_measure" value="{{ $e->outcome_measure }}"></label><label>Outcome result<textarea name="outcome_result"></textarea></label>@endif<button>Save report</button></form></div>@endif @endsection
+@extends('layout')
+@php($u = auth()->user())
+@php($isOwner = $e->owner_id == $u->id)
+@php($canEditReport = $isOwner && in_array($e->status, ['Approved', 'Completed']))
+@section('c')
+<h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2>
+<div class="muted">{{ $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
+@foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach
+@foreach($ev['flags'] as $f)<div class="warn">Protected period: {{ $f }}. CSCO approval needed.</div>@endforeach
+
+@if($isOwner && $rejection)
+<div class="warn"><b>Rejected by {{ $rejection->decider_name ?? 'approver' }}:</b> {{ $rejection->note }}</div>
+@endif
+
+<div class="card">
+    <b>Approval activity</b>
+    @forelse($approvals as $a)
+    <div class="card">
+        <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · Step {{ $a->seq }}</b>
+        <div>{{ $a->role }} · {{ $a->kind }}: {{ $a->why }}</div>
+        <div>Decision: {{ $a->status }}</div>
+        <div>Decided by: {{ $a->decider_name ?? '—' }}</div>
+        <div>Date and time: {{ $a->decided_at ? \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') : '—' }}</div>
+        <div>Note: {{ $a->note ?: '—' }}</div>
+        @if($a->round == $currentRound && $a->status == 'Pending' && $a->due_at)
+        <span class="sla {{ $a->due_at < now() ? 'late' : '' }}">{{ $a->due_at < now() ? ' overdue' : ' due '.substr($a->due_at, 0, 10) }}</span>
+        @endif
+        @if($a->escalated_at)<span class="muted">Escalated</span>@endif
+    </div>
+    @empty
+    <p class="muted">Not submitted yet.</p>
+    @endforelse
+    @if($isOwner && $approvals->contains(fn ($a) => $a->round == $currentRound && $a->status == 'Pending' && $a->due_at && $a->due_at < now()))
+    <form method="post" action="/events/{{ $e->id }}/escalate">@csrf<button class="alt">Refer to approver's line manager</button></form>
+    @endif
+</div>
+
+<div class="card">
+    <b>Quotes ({{ count($quotes) }} of {{ $ev['quotes'] }} needed)</b>
+    @forelse($quotes as $q)
+    <div class="row">
+        <span>{{ $q->vendor }}: {{ number_format($q->amount) }} ETB</span>
+        @if($q->file)<a href="{{ route('events.quotes.download', [$e->id, $q->id]) }}">Open quote file</a>@endif
+        @if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
+        <form method="post" action="{{ route('events.quotes.destroy', [$e->id, $q->id]) }}">@csrf @method('DELETE')<button class="bad">Delete quote</button></form>
+        @endif
+    </div>
+    @empty
+    <p class="muted">No quotes have been added.</p>
+    @endforelse
+    @if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
+    <form method="post" action="/events/{{ $e->id }}/quote" enctype="multipart/form-data">@csrf
+        <label>Vendor<input name="vendor" required></label>
+        <label>Amount<input name="amount" type="number" min="0" step="0.01" required></label>
+        <label>Quote file (optional)<input type="file" name="file"></label>
+        <button class="alt">Add quote</button>
+    </form>
+    <form method="post" action="/events/{{ $e->id }}/submit">@csrf
+        @if($ev['exception'])<label>Exception reason (lead time not met)<textarea name="exception_reason" required></textarea></label>@endif
+        <button>Submit for approval</button>
+    </form>
+    @endif
+</div>
+
+<div class="card">
+    <b>Post-event report</b>
+    @if($report)
+    <div>Attendance: {{ $report->attendance }}</div>
+    <div>No-shows: {{ $report->no_shows }}</div>
+    <div>Feedback summary: {{ $report->feedback_summary ?: '—' }}</div>
+    <div>Estimated cost: {{ number_format($e->total_cost, 2) }} ETB</div>
+    <div>Actual cost: {{ $report->actual_cost !== null ? number_format($report->actual_cost, 2).' ETB' : '—' }}</div>
+    @if($report->actual_cost !== null && $report->actual_cost > $e->total_cost)
+    <div class="warn"><b>Over budget</b> by {{ number_format($report->actual_cost - $e->total_cost, 2) }} ETB.</div>
+    @endif
+    <div>Cost per participant: {{ $report->attendance > 0 && $report->actual_cost !== null ? number_format($report->actual_cost / $report->attendance, 2).' ETB' : '—' }}</div>
+    <div>Outcome measure: {{ $report->outcome_measure ?: '—' }}</div>
+    <div>Outcome result: {{ $report->outcome_result ?: '—' }}</div>
+    @if($canEditReport && ! $reportEditing)
+    <a href="{{ route('events.show', ['id' => $e->id, 'edit_report' => 1]) }}"><button class="alt">Edit report</button></a>
+    @endif
+    @else
+    <p class="muted">No report has been submitted.</p>
+    @endif
+
+    @if($canEditReport && (! $report || $reportEditing))
+    <form method="post" action="/events/{{ $e->id }}/report">@csrf
+        <label>Attendance<input name="attendance" type="number" min="0" value="{{ old('attendance', $report->attendance ?? '') }}" required></label>
+        <label>No-shows<input name="no_shows" type="number" min="0" value="{{ old('no_shows', $report->no_shows ?? '') }}" required></label>
+        <label>Feedback summary<textarea name="feedback_summary">{{ old('feedback_summary', $report->feedback_summary ?? '') }}</textarea></label>
+        <label>Actual cost (ETB)<input name="actual_cost" type="number" min="0" step="0.01" value="{{ old('actual_cost', $report->actual_cost ?? '') }}" required></label>
+        <label>Outcome measure<input name="outcome_measure" value="{{ old('outcome_measure', $report->outcome_measure ?? $e->outcome_measure) }}" required></label>
+        <label>Outcome result<textarea name="outcome_result">{{ old('outcome_result', $report->outcome_result ?? '') }}</textarea></label>
+        <button>{{ $report ? 'Update report' : 'Save report' }}</button>
+    </form>
+    @endif
+</div>
+@endsection

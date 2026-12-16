@@ -9,6 +9,7 @@
 <main>@if(session('ok'))<div class="ok">{{ session('ok') }}</div>@endif @foreach($errors->all() as $m)<div class="warn">{{ $m }}</div>@endforeach @yield('c')</main>
 @auth<nav><a href="/">Dashboard</a><a href="/events">Events</a><a href="/events/new">New brief</a>
 @if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo','ceo']))<a href="/inbox">Approvals</a>@endif
-@if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo','ceo','finance']))<a href="/calendar">Calendar</a>@endif
+@if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo','ceo']))<a href="/calendar">Calendar</a>@endif
+@if(auth()->user()->hasAny(['ld_manager','pc_director','csco','coo','ceo']))<a href="/reports">Reports</a>@endif
 <form method="post" action="/logout" style="flex:1">@csrf<button style="background:none;color:inherit;margin:0">Sign out</button></form></nav>@endauth
 <script src="/js/app.js"></script></body></html>
