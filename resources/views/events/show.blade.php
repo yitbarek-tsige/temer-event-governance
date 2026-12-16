@@ -36,7 +36,11 @@
 </div>
 
 <div class="card">
-    <b>Quotes ({{ count($quotes) }} of {{ $ev['quotes'] }} needed)</b>
+    @if($ev['quotes'] > 0)
+    <b>Quotes: {{ count($quotes) }} of {{ $ev['quotes'] }} needed</b>
+    @else
+    <b>No quote required for this event</b>
+    @endif
     @forelse($quotes as $q)
     <div class="row">
         <span>{{ $q->vendor }}: {{ number_format($q->amount) }} ETB</span>

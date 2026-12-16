@@ -122,6 +122,35 @@ class EventControllerTest extends TestCase
         ]);
     }
 
+    public function test_quote_policy_requires_one_for_costed_external_meals_and_addons_and_three_above_threshold(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $base = [
+            'total_cost' => 1000,
+            'trainer' => 'internal',
+            'venue' => 'internal',
+            'refreshment' => 'none',
+        ];
+        $cases = [
+            [['total_cost' => 0, 'trainer' => 'external'], 0],
+            [$base, 0],
+            [array_merge($base, ['trainer' => 'external']), 1],
+            [array_merge($base, ['venue' => 'external']), 1],
+            [array_merge($base, ['refreshment' => 'snacks']), 1],
+            [array_merge($base, ['addons' => 'PA system']), 1],
+            [array_merge($base, ['total_cost' => 30000, 'refreshment' => 'lunch']), 1],
+            [array_merge($base, ['total_cost' => 30000.01]), 3],
+        ];
+
+        foreach ($cases as [$input, $expectedQuotes]) {
+            $this->actingAs($user)->postJson('/events/preview', $input)
+                ->assertOk()
+                ->assertJsonPath('quotes', $expectedQuotes);
+        }
+    }
+
     private function eventData(array $overrides = []): array
     {
         return array_merge([

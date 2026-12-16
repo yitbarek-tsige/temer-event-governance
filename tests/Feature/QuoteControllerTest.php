@@ -19,7 +19,7 @@ class QuoteControllerTest extends TestCase
         Storage::fake('local');
         $this->seed(DatabaseSeeder::class);
         $eventId = DB::table('events')->value('id');
-        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft', 'total_cost' => 30001]);
         $owner = User::where('email', 'emp@temer.et')->firstOrFail();
 
         $this->actingAs($owner)->post("/events/{$eventId}/quote", [
@@ -42,11 +42,34 @@ class QuoteControllerTest extends TestCase
             ->assertOk()
             ->assertSee('No-file provider')
             ->assertSee('File provider')
+            ->assertSee('Quotes: 2 of 3 needed')
             ->assertSee(route('events.quotes.download', [$eventId, $quote->id]));
 
         $this->actingAs($viewer)->get(route('events.quotes.download', [$eventId, $quote->id]))
             ->assertOk()
             ->assertHeader('content-disposition');
+    }
+
+    public function test_zero_quote_requirement_shows_optional_quote_form_without_a_counter(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Draft',
+            'total_cost' => 1000,
+            'trainer' => 'internal',
+            'venue' => 'internal',
+            'refreshment' => 'none',
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('No quote required for this event')
+            ->assertDontSee('Quotes: 0 of 0 needed')
+            ->assertSee('Quote file (optional)')
+            ->assertSee('Add quote');
     }
 
     public function test_owner_can_delete_quotes_only_while_event_is_draft_or_rejected(): void

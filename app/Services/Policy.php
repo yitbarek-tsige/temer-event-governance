@@ -134,9 +134,14 @@ class Policy
         if (($e['trainer'] ?? '') === 'external' && ! trim($e['justification'] ?? '')) {
             $issues[] = 'An external provider needs a written justification.';
         }
+        $quoteRequired = $cost > 0 && (
+            $ext
+            || in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'], true)
+            || trim((string) ($e['addons'] ?? '')) !== ''
+        );
 
         return ['level' => $level, 'why' => $why, 'flags' => $flags, 'issues' => $issues, 'lead' => $lead, 'need' => $need, 'exception' => $lead !== null && $lead < $need, 'external' => $ext, 'off_hours' => $off,
-            'quotes' => ($cost > $s['quote_threshold']) ? 3 : ($ext ? 1 : 0)];
+            'quotes' => ($cost > $s['quote_threshold']) ? 3 : ($quoteRequired ? 1 : 0)];
     }
 
     /** Sequential chain: seq1 = recommend/endorse/content/add-ons, seq2 = main approver, seq3 = exception. Owner's own roles climb one level up. */
