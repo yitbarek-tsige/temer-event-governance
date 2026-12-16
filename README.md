@@ -1,18 +1,18 @@
 # Temer Events on Laravel 12 (Blade + vanilla JS)
 
-This is an overlay for a fresh Laravel 12 app (no PHP/Composer was available where it was written, so run `php artisan test`-style smoke checks yourself).
+This is an overlay for a fresh Laravel app using Blade and vanilla JavaScript.
 
 1. `composer create-project laravel/laravel temer && cd temer`
 2. Set MySQL 8 in `.env`, and `SESSION_DRIVER=file`.
 3. Copy this folder's `app/ bootstrap/ database/ resources/ routes/ public/` over the project (replaces `bootstrap/app.php`, `User.php`, `web.php`, `DatabaseSeeder.php`). Add `routes/console.php` if missing.
 4. `php artisan migrate --seed && php artisan serve`
 
-Logins (password `Temer@2026`): emp@, head@, ld@, pc@, csco@, coo@ and ceo@ `temer.et`. The seven roles are employee, dept_head, ld_manager, pc_director, csco, coo and ceo; each account has the employee role and its job role. Event Owner and Budget Holder are per event.
+Logins (password `Temer@2026`): emp@, head@, ld@, pc@, csco@, coo@ and ceo@ `temer.et`. The seven roles are employee, dept_head, ld_manager, pc_director, csco, coo and ceo; each account has the employee role and its job role. The `csco@temer.et` account is displayed as CCSO. Event Owner and Budget Holder are per event.
 
 ## Policy mapping
-- `app/Services/Policy.php`: levels, working days, holidays, protected periods, lead times, sequential approval chain (step 1 recommend/endorse/content/add-ons, step 2 main approver, step 3 exception), no self-approval (owner's own role climbs one level), SLA clock starts when a step becomes active.
-- Escalation is owner-initiated (button on an overdue step); Level 3 escalations also show to the P&C Director.
+- Level 1 requires an internal provider and venue, basic drinks (or no refreshments), one department, and cost within the Level 1 limit. Level 2 applies to external bookings, meals, multiple departments, or cost above the Level 1 limit. Company-wide events, external guests or speakers, media or government guests, overnight travel, or cost above the Level 2 limit require Level 3.
+- The approval path has Consulted, Approver, and Informed steps. Consultations start with a 2 working day SLA at submission; approval steps receive a 2 working day SLA when activated. The event owner can use Notify when an active step is overdue. L&D is informed through the Central Calendar when submitted; no notification system is built.
 - Thresholds stay as seeded until a system admin screen exists.
 
 ## Not built yet
-PHPUnit test coverage, provider list and ratings, event-splitting check, postponement/cancellation screens (cancel route exists), reminder jobs, Odoo export and quarterly report page.
+Provider list and ratings, event-splitting check, postponement/cancellation screens (cancel route exists), automated reminder jobs, Odoo export and quarterly report page.

@@ -58,7 +58,23 @@ class EventController extends Controller
 
     public function store(Request $r)
     {
-        $r->validate(['title' => 'required', 'event_date' => 'required|date', 'objective' => 'required', 'audience' => 'required', 'outcome_measure' => 'required', 'budget_holder' => 'required|string', 'event_type' => 'required|in:learning,culture,external,business', 'business_case' => 'nullable|required_if:event_type,external|string', 'duration' => 'required', 'trainer' => 'required', 'venue' => 'required', 'tier' => 'required']);
+        $r->validate([
+            'title' => 'required',
+            'event_date' => 'required|date',
+            'objective' => 'required',
+            'audience' => 'required',
+            'outcome_measure' => 'required',
+            'budget_holder' => 'required|string',
+            'event_type' => 'required|in:learning,culture,external,business',
+            'business_case' => 'nullable|required_if:event_type,external|string',
+            'duration' => 'required',
+            'trainer' => 'required|in:internal,external',
+            'venue' => 'required|in:internal,external',
+            'refreshment' => 'sometimes|in:none,drinks,snacks,lunch,dinner,lunch_dinner',
+            'departments' => 'sometimes|integer|min:1',
+            'total_cost' => 'sometimes|numeric|min:0',
+            'tier' => 'required',
+        ]);
         $d = $this->data($r);
         $ev = Policy::evaluate($d);
         $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'flags' => json_encode($ev['flags']), 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
@@ -78,6 +94,24 @@ class EventController extends Controller
             ->orderByDesc('a.round')
             ->orderBy('a.seq')
             ->get();
+        $roleLabels = [
+            'dept_head' => 'Department Head',
+            'ld_manager' => 'L&D Manager',
+            'pc_director' => 'P&C Director',
+            'csco' => 'CCSO',
+            'coo' => 'COO',
+            'ceo' => 'CEO',
+        ];
+        $roleOwners = [];
+        foreach (DB::table('users')->get(['name', 'roles']) as $user) {
+            foreach (json_decode($user->roles, true) ?? [] as $role) {
+                $roleOwners[$role] ??= $user->name;
+            }
+        }
+        $approvals->each(function ($approval) use ($roleLabels, $roleOwners) {
+            $approval->role_label = $roleLabels[$approval->role] ?? $approval->role;
+            $approval->assignee_name = $roleOwners[$approval->role] ?? 'Unassigned';
+        });
         $rejection = DB::table('approvals as a')
             ->leftJoin('users as u', 'u.id', '=', 'a.decided_by')
             ->where('a.event_id', $id)
@@ -89,6 +123,14 @@ class EventController extends Controller
         $report = DB::table('reports')->where('event_id', $id)->first();
         $isOwner = $e->owner_id == auth()->id();
         $reportEditing = $isOwner && request()->boolean('edit_report') && $report;
+        $canNotify = $isOwner && $e->status === 'Pending' && DB::table('approvals')
+            ->where('event_id', $id)
+            ->where('round', $currentRound)
+            ->whereIn('kind', ['consult', 'approve'])
+            ->where('status', 'Pending')
+            ->whereNotNull('due_at')
+            ->where('due_at', '<', now())
+            ->exists();
 
         return view('events.show', [
             'e' => $e,
@@ -96,6 +138,7 @@ class EventController extends Controller
             'approvals' => $approvals,
             'currentRound' => $currentRound,
             'rejection' => $rejection,
+            'canNotify' => $canNotify,
             'quotes' => DB::table('quotes')->where('event_id', $id)->get(),
             'report' => $report,
             'reportEditing' => $reportEditing,
@@ -161,13 +204,16 @@ class EventController extends Controller
                 foreach (Policy::chain((array) $e, $ev, $u->roles) as [$seq, $role, $kind, $why]) {
                     DB::table('approvals')->insert(['event_id' => $id, 'round' => $round, 'seq' => $seq, 'role' => $role, 'kind' => $kind, 'why' => $why]);
                 }
-                DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'submitted_at' => now(), 'exception_reason' => $r->exception_reason, 'level' => $ev['level'], 'flags' => json_encode($ev['flags'])]);
+                DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'cal_status' => 'Proposed', 'submitted_at' => now(), 'exception_reason' => $r->exception_reason, 'level' => $ev['level'], 'flags' => json_encode($ev['flags'])]);
                 Policy::activate($id);
                 break;
-            case 'escalate': $this->own($id, $r);
+            case 'notify': $event = $this->own($id, $r);
+                abort_unless($event->status === 'Pending', 403, 'Only pending events have active approval steps.');
                 $round = DB::table('approvals')->where('event_id', $id)->max('round');
-                DB::table('approvals')->where('event_id', $id)->where('round', $round)->where('status', 'Pending')->where('due_at', '<', now())->update(['escalated_at' => now()]);
-                break;
+                $reminded = DB::table('approvals')->where('event_id', $id)->where('round', $round)->whereIn('kind', ['consult', 'approve'])->where('status', 'Pending')->whereNotNull('due_at')->where('due_at', '<', now())->update(['reminded_at' => now()]);
+                abort_unless($reminded > 0, 403, 'There are no overdue active steps to notify.');
+
+                return back()->with('ok', 'Reminder sent to overdue participants.');
             case 'report': $this->own($id, $r);
                 abort_unless(in_array($e->status, ['Approved', 'Completed'], true), 403, 'Reports can only be saved for approved events.');
                 $data = $r->validate([

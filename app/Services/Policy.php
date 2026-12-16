@@ -77,32 +77,35 @@ class Policy
         $f = fn ($k) => ! empty($e[$k]);
         $cost = (float) ($e['total_cost'] ?? 0);
         $why = [];
-        foreach (['company_wide' => 'Company-wide audience', 'senior_guests' => 'Senior external guests', 'media_gov_guests' => 'Media or government guests', 'overnight' => 'Overnight travel'] as $k => $m) {
+        foreach (['company_wide' => 'Company-wide audience', 'senior_guests' => 'External guests or speakers', 'media_gov_guests' => 'Media or government guests', 'overnight' => 'Overnight travel'] as $k => $m) {
             if ($f($k)) {
                 $why[] = $m;
             }
         }
         if ($cost > $s['l2_max']) {
-            $why[] = "Cost above {$s['l2_max']} ETB";
+            $why[] = "Estimated cost above the Level 2 limit of {$s['l2_max']} ETB";
         }
         $level = 3;
         if (! $why) {
-            $level = 2;
+            $why = [];
             if (($e['trainer'] ?? '') === 'external' || ($e['venue'] ?? '') === 'external') {
-                $why[] = 'External booking';
+                $why[] = 'External provider or venue';
             }
             if (in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'])) {
                 $why[] = 'Snacks or meals';
             }
-            if ((int) ($e['departments'] ?? 1) > 1) {
-                $why[] = 'More than one department';
+            if (! $f('company_wide') && (int) ($e['departments'] ?? 1) >= 2) {
+                $why[] = 'Two or more departments';
             }
             if ($cost > $s['l1_max']) {
-                $why[] = 'Cost above '.$s['l1_max'].' ETB';
+                $why[] = "Estimated cost above the Level 1 limit of {$s['l1_max']} ETB";
             }
             if (! $why) {
                 $level = 1;
-                $why[] = 'All Level 1 conditions met';
+                $refreshmentReason = ($e['refreshment'] ?? 'drinks') === 'none' ? 'no refreshments' : 'basic drinks only';
+                $why[] = "Internal provider and venue, $refreshmentReason, one department, and cost within the Level 1 limit";
+            } else {
+                $level = 2;
             }
         }
         $date = $e['event_date'] ?? null;
@@ -117,7 +120,7 @@ class Policy
                 $flags[] = 'Public holiday';
             }
             if (self::monthEnd($d, $h)) {
-                $flags[] = 'Month-end (last 3 working days)';
+                $flags[] = 'Month-end (final three working days)';
             }
             foreach (DB::table('protected_periods')->get() as $p) {
                 if ($d->toDateString() >= $p->starts && $d->toDateString() <= $p->ends) {
@@ -144,49 +147,63 @@ class Policy
             'quotes' => ($cost > $s['quote_threshold']) ? 3 : ($quoteRequired ? 1 : 0)];
     }
 
-    /** Sequential chain: seq1 = recommend/endorse/content/add-ons, seq2 = main approver, seq3 = exception. Owner's own roles climb one level up. */
+    /** Consultations precede approver steps; exception approvals remain last. */
     public static function chain(array $e, array $ev, array $ownerRoles): array
     {
         $L = $ev['level'];
         $learn = ($e['event_type'] ?? '') === 'learning';
+        $approveSeq = $L === 1 ? 1 : 2;
         $r = [];
+        $addConsult = function (string $role, string $why) use (&$r, $ownerRoles): void {
+            if (! in_array($role, $ownerRoles, true)) {
+                $r[] = [1, $role, 'consult', $why];
+            }
+        };
+        $addApproval = function (int $seq, string $role, string $why) use (&$r): void {
+            $r[] = [$seq, $role, 'approve', $why];
+        };
+
         if ($L == 1) {
-            $r[] = [1, $learn ? 'ld_manager' : 'dept_head', 'approve', 'Level 1 approval'];
+            $addApproval(1, $learn ? 'ld_manager' : 'dept_head', 'Level 1 approval');
         }
         if ($L == 2) {
-            $r[] = [1, 'dept_head', 'endorse', 'Recommends'];
+            $addConsult('dept_head', 'Department Head consultation');
             if ($learn) {
-                $r[] = [1, 'pc_director', 'endorse', 'Recommends (learning)'];
-                $r[] = [1, 'ld_manager', 'approve', 'Learning content'];
+                $addConsult('pc_director', 'P&C Director consultation for learning');
+                $addApproval($approveSeq, 'ld_manager', 'Learning content');
             }
-            $r[] = [2, 'csco', 'approve', 'Level 2 approval'];
+            $addApproval($approveSeq, 'csco', 'Level 2 approval');
         }
         if ($L == 3) {
-            $r[] = [1, 'coo', 'endorse', 'Endorses'];
-            $r[] = [1, 'csco', 'endorse', 'Endorses'];
+            $addConsult('coo', 'COO consultation');
+            $addConsult('csco', 'CCSO consultation');
+            $addApproval($approveSeq, 'ceo', 'Level 3 approval');
             if ($learn) {
-                $r[] = [1, 'ld_manager', 'approve', 'Learning content'];
+                $addApproval($approveSeq, 'ld_manager', 'Learning content');
             }
-            $r[] = [2, 'ceo', 'approve', 'Level 3 approval'];
         }
         if (($ev['external'] || $ev['flags'] || in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'])) && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
-            $r[] = [2, 'csco', 'approve', $ev['flags'] ? 'Protected period' : 'External booking or meals'];
+            $addApproval($approveSeq, 'csco', $ev['flags'] ? 'Protected period' : 'External booking or meals');
         }
         if (! empty($e['addons']) && ! collect($r)->contains(fn ($x) => $x[1] === 'ld_manager' && $x[2] === 'approve')) {
-            $r[] = [1, 'ld_manager', 'approve', 'Add-ons'];
+            $addApproval($approveSeq, 'ld_manager', 'Add-ons');
         }
         if (! empty($e['addons']) && $ev['external'] && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
-            $r[] = [2, 'csco', 'approve', 'External add-on'];
+            $addApproval($approveSeq, 'csco', 'External add-on');
         }
         if ($ev['exception']) {
             $r[] = [3, $L == 1 ? 'csco' : 'ceo', 'approve', 'Exception'];
         }
         foreach ($r as &$x) {
+            if ($x[2] === 'consult') {
+                continue;
+            }
             $n = 0;
             while (in_array($x[1], $ownerRoles) && $n++ < 4) {
                 $x[1] = self::UP[$x[1]];
             }
-        }   // no self-approval
+        }
+        unset($x);
         $seen = [];
 
         return array_values(array_filter($r, function ($x) use (&$seen) {
@@ -196,11 +213,19 @@ class Policy
         }));
     }
 
-    /** Start the SLA clock for the next pending step. */
+    /** Start the SLA clock for active consultations or the next approval sequence. */
     public static function activate(int $eventId): void
     {
         $round = DB::table('approvals')->where('event_id', $eventId)->max('round');
-        $seq = DB::table('approvals')->where('event_id', $eventId)->where('round', $round)->where('status', 'Pending')->min('seq');
+        $query = DB::table('approvals')->where('event_id', $eventId)->where('round', $round)->where('status', 'Pending');
+        $pendingConsultations = (clone $query)->where('kind', 'consult')->exists();
+        if ($pendingConsultations) {
+            $due = self::addWorking(now(), (int) self::settings()['sla_days'], self::holidays());
+            DB::table('approvals')->where('event_id', $eventId)->where('round', $round)->where('kind', 'consult')->where('status', 'Pending')->whereNull('due_at')->update(['due_at' => $due]);
+
+            return;
+        }
+        $seq = (clone $query)->where('kind', 'approve')->min('seq');
         if (! $seq) {
             return;
         }

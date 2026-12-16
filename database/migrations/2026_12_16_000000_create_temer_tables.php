@@ -50,8 +50,8 @@ return new class extends Migration
             $t->timestamps();
         });
         Schema::create('approvals', fn (Blueprint $t) => [$t->id(), $t->foreignId('event_id')->constrained()->cascadeOnDelete(), $t->unsignedTinyInteger('seq'), $t->string('role'),
-            $t->enum('kind', ['approve', 'endorse']), $t->enum('status', ['Pending', 'Approved', 'Rejected'])->default('Pending'), $t->string('why')->nullable(),
-            $t->foreignId('decided_by')->nullable(), $t->timestamp('decided_at')->nullable(), $t->string('note')->nullable(), $t->timestamp('due_at')->nullable(), $t->timestamp('escalated_at')->nullable()]);
+            $t->enum('kind', ['approve', 'consult']), $t->enum('status', ['Pending', 'Responded', 'Approved', 'Rejected'])->default('Pending'), $t->string('why')->nullable(),
+            $t->foreignId('decided_by')->nullable(), $t->timestamp('decided_at')->nullable(), $t->text('note')->nullable(), $t->timestamp('due_at')->nullable(), $t->timestamp('reminded_at')->nullable()]);
         Schema::create('quotes', fn (Blueprint $t) => [$t->id(), $t->foreignId('event_id')->constrained()->cascadeOnDelete(), $t->string('vendor'), $t->decimal('amount', 12, 2), $t->string('file')->nullable()]);
         Schema::create('reports', fn (Blueprint $t) => [$t->id(), $t->foreignId('event_id')->unique()->constrained()->cascadeOnDelete(), $t->unsignedInteger('attendance'), $t->unsignedInteger('no_shows'),
             $t->text('feedback_summary')->nullable(), $t->decimal('actual_cost', 12, 2)->nullable(), $t->string('outcome_measure')->nullable(), $t->text('outcome_result')->nullable(), $t->timestamps()]);

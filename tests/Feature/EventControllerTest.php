@@ -102,6 +102,22 @@ class EventControllerTest extends TestCase
         $response->assertSessionHasErrors(['budget_holder', 'event_type']);
     }
 
+    public function test_invalid_level_policy_inputs_are_rejected(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $response = $this->actingAs($user)->post('/events', $this->eventData([
+            'trainer' => 'third_party',
+            'venue' => 'offsite',
+            'refreshment' => 'coffee',
+            'departments' => 0,
+            'total_cost' => -10,
+        ]));
+
+        $response->assertSessionHasErrors(['trainer', 'venue', 'refreshment', 'departments', 'total_cost']);
+    }
+
     public function test_quote_can_be_saved_without_a_file(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -148,6 +164,43 @@ class EventControllerTest extends TestCase
             $this->actingAs($user)->postJson('/events/preview', $input)
                 ->assertOk()
                 ->assertJsonPath('quotes', $expectedQuotes);
+        }
+    }
+
+    public function test_event_levels_follow_the_level_one_two_and_three_criteria(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $base = [
+            'trainer' => 'internal',
+            'venue' => 'internal',
+            'refreshment' => 'drinks',
+            'departments' => 1,
+            'total_cost' => 50000,
+        ];
+        $cases = [
+            [$base, 1, 'Internal provider and venue'],
+            [array_merge($base, ['trainer' => 'external']), 2, 'External provider or venue'],
+            [array_merge($base, ['venue' => 'external']), 2, 'External provider or venue'],
+            [array_merge($base, ['refreshment' => 'none']), 1, 'no refreshments'],
+            [array_merge($base, ['refreshment' => 'snacks']), 2, 'Snacks or meals'],
+            [array_merge($base, ['refreshment' => 'lunch']), 2, 'Snacks or meals'],
+            [array_merge($base, ['departments' => 2]), 2, 'Two or more departments'],
+            [array_merge($base, ['total_cost' => 50000.01]), 2, 'Level 1 limit'],
+            [array_merge($base, ['total_cost' => 300000]), 2, 'Level 1 limit'],
+            [array_merge($base, ['company_wide' => true]), 3, 'Company-wide audience'],
+            [array_merge($base, ['senior_guests' => true]), 3, 'External guests or speakers'],
+            [array_merge($base, ['media_gov_guests' => true]), 3, 'Media or government guests'],
+            [array_merge($base, ['overnight' => true]), 3, 'Overnight travel'],
+            [array_merge($base, ['total_cost' => 300000.01]), 3, 'Level 2 limit'],
+            [array_merge($base, ['total_cost' => 300001, 'trainer' => 'external']), 3, 'Level 2 limit'],
+        ];
+
+        foreach ($cases as [$input, $level, $reason]) {
+            $response = $this->actingAs($user)->postJson('/events/preview', $input)->assertOk();
+            $response->assertJsonPath('level', $level);
+            $this->assertStringContainsString($reason, implode('; ', $response->json('why')));
         }
     }
 

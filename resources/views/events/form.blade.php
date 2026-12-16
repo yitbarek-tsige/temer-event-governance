@@ -11,6 +11,6 @@
 <label class="chk" id="fasting-meal-field" hidden><input type="checkbox" name="fasting_meal"> Fasting meal</label>
 <label>Add-ons (PA, LED screen, photographer, banners, certificates)<input name="addons"></label></div>
 <div class="fs"><h3>3. Scope and cost</h3><label>Estimated cost (ETB)<input type="number" name="total_cost" value="0" min="0"></label><label>Departments involved<input type="number" name="departments" value="1" min="1"></label>
-@foreach(['company_wide'=>'Company-wide audience','senior_guests'=>'Senior external guests','media_gov_guests'=>'Media or government guests','overnight'=>'Overnight travel'] as $k=>$l)<label class="chk"><input type="checkbox" name="{{ $k }}"> {{ $l }}</label>@endforeach
+@foreach(['company_wide'=>'Company-wide audience','senior_guests'=>'External guests or speakers','media_gov_guests'=>'Media or government guests','overnight'=>'Overnight travel'] as $k=>$l)<label class="chk"><input type="checkbox" name="{{ $k }}"> {{ $l }}</label>@endforeach
 <label>Justification<textarea name="justification" rows="3"></textarea></label></div>
 <div id="prev"></div><div class="row"><button type="button" class="alt" id="bk">Back</button><button type="button" id="nx">Next</button></div></form>@endsection

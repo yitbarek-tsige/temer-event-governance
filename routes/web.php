@@ -19,8 +19,9 @@ Route::middleware('auth')->group(function () {
     Route::get('/events/{id}', [EventController::class, 'show'])->name('events.show');
     Route::get('/events/{eventId}/quotes/{quoteId}/download', [EventController::class, 'downloadQuote'])->name('events.quotes.download');
     Route::delete('/events/{eventId}/quotes/{quoteId}', [EventController::class, 'deleteQuote'])->name('events.quotes.destroy');
-    Route::post('/events/{id}/{action}', [EventController::class, 'act'])->whereIn('action', ['submit', 'quote', 'escalate', 'report', 'cancel']);
+    Route::post('/events/{id}/{action}', [EventController::class, 'act'])->whereIn('action', ['submit', 'quote', 'notify', 'report', 'cancel']);
     Route::get('/inbox', [ApprovalController::class, 'inbox']);
+    Route::post('/approvals/{id}/respond', [ApprovalController::class, 'respond']);
     Route::post('/approvals/{id}', [ApprovalController::class, 'decide']);
     Route::get('/calendar', [EventController::class, 'calendar'])->middleware('role:dept_head,ld_manager,pc_director,csco,coo,ceo');
     Route::get('/reports', [ReportsController::class, 'index'])->middleware('role:ld_manager,pc_director,csco,coo,ceo');

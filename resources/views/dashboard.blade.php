@@ -1,7 +1,7 @@
 @extends('layout')@section('c')<h2>Dashboard</h2>
 <div class="dashboard-summary">
     <div class="card summary-card summary-list-card">
-        <a class="summary-link" href="/inbox"><b>{{ $waiting }}</b><span>waiting for your decision</span></a>
+        <a class="summary-link" href="/inbox"><b>{{ $waiting }}</b><span>waiting for your input or decision</span></a>
         @foreach($waitingItems as $item)
         <a class="summary-item" href="/events/{{ $item->id }}">
             <span>{{ $item->title }}</span>
@@ -9,7 +9,7 @@
         </a>
         @endforeach
     </div>
-    <a class="card summary-card summary-link" href="/inbox"><b>{{ $overdue }}</b><span>approvals past the 3-day SLA</span></a>
+    <a class="card summary-card summary-link" href="/inbox"><b>{{ $overdue }}</b><span>approvals past the 2-day SLA</span></a>
 </div>
 <div class="card"><b>Upcoming events (60 days)</b>
 @forelse($upcoming as $e)
