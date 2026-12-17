@@ -10,9 +10,12 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
  const save=()=>{try{const d={};[...f.elements].forEach(i=>{if(i.name&&i.name[0]!=='_')d[i.name]=i.type==='checkbox'?i.checked:i.value});localStorage[key]=JSON.stringify(d)}catch{}};
  const businessCase=f.elements.business_case,businessCaseField=document.getElementById('business-case-field');
  const fastingMeal=f.elements.fasting_meal,fastingMealField=document.getElementById('fasting-meal-field');
+ const justification=f.elements.justification,justificationField=document.getElementById('justification-field');
  const syncConditionalFields=()=>{
   const isExternal=f.elements.event_type.value==='external';
   businessCaseField.hidden=!isExternal;businessCase.required=isExternal;
+  const hasExternalProvider=f.elements.trainer.value==='external';
+  justificationField.hidden=!hasExternalProvider;justification.required=hasExternalProvider;
   const hasMeal=['snacks','lunch','dinner','lunch_dinner'].includes(f.elements.refreshment.value);
   fastingMealField.hidden=!hasMeal;
   if(!hasMeal)fastingMeal.checked=false;
@@ -22,5 +25,5 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
  f.addEventListener('submit',()=>{try{localStorage.removeItem(key)}catch{}});
  const prev=async()=>{if(!f.event_date.value)return;const r=await fetch('/events/preview',{method:'POST',headers:{'X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content,Accept:'application/json'},body:new FormData(f)});if(!r.ok)return;const p=await r.json();
   const e=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML};
-  document.getElementById('prev').innerHTML=`<div class=ok>Required approval: <span class="lvl l${p.level}">Level ${p.level}</span> (locked)<div class=muted>${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+p.flags.map(i=>`<div class=warn>Protected period: ${e(i)}. CCSO approval needed.</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
+  document.getElementById('prev').innerHTML=`<div class=ok>Required approval: <span class="lvl l${p.level}">Level ${p.level}</span> (locked)<div class=muted>${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+p.flags.map(i=>`<div class=warn>Protected period: ${e(i)}. ${p.level<3?'CCSO approval needed.':'CEO approval required.'}</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
  f.addEventListener('change',()=>{syncConditionalFields();save();prev()});syncConditionalFields();show();prev()}

@@ -70,16 +70,22 @@ class EventController extends Controller
             'duration' => 'required',
             'trainer' => 'required|in:internal,external',
             'venue' => 'required|in:internal,external',
-            'refreshment' => 'sometimes|in:none,drinks,snacks,lunch,dinner,lunch_dinner',
+            'refreshment' => 'sometimes|in:drinks,snacks,lunch,dinner,lunch_dinner',
             'departments' => 'sometimes|integer|min:1',
             'total_cost' => 'sometimes|numeric|min:0',
             'tier' => 'required',
+            'justification' => 'nullable|required_if:trainer,external|string',
         ]);
         $d = $this->data($r);
         $ev = Policy::evaluate($d);
         $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'flags' => json_encode($ev['flags']), 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
 
-        return redirect("/events/$id")->with('ok', "Saved as Level {$ev['level']}. Add quotes, then submit.");
+        $message = "Saved as Level {$ev['level']}.";
+        $message .= $ev['quotes'] > 0
+            ? ' Add required quotes, then submit for approval.'
+            : ' Your brief is ready to submit for approval.';
+
+        return redirect("/events/$id")->with('ok', $message);
     }
 
     public function show($id)
@@ -185,7 +191,7 @@ class EventController extends Controller
                 }
                 DB::table('quotes')->insert($quote);
 
-                return back()->with('ok', 'Quote added successfully.');
+                return back()->with('ok', 'Quote added successfully. Submit the brief when all required quotes are ready.');
             case 'submit': $this->own($id, $r);
                 abort_unless(in_array($e->status, ['Draft', 'Rejected'], true), 403, 'Only draft or rejected events can be submitted.');
                 $ev = Policy::evaluate((array) $e);
@@ -196,6 +202,9 @@ class EventController extends Controller
                 }
                 if ($ev['exception'] && ! trim($r->exception_reason ?? '')) {
                     $block[] = 'Lead time not met: write an exception reason.';
+                }
+                if (in_array('An external provider needs a written justification.', $ev['issues'], true)) {
+                    $block[] = 'An external provider needs a written justification.';
                 }
                 if ($block) {
                     return back()->withErrors($block);

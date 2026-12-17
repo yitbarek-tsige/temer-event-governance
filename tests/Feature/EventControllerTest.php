@@ -46,6 +46,103 @@ class EventControllerTest extends TestCase
         ]);
     }
 
+    public function test_external_provider_requires_justification_when_saving_event(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $response = $this->actingAs($user)->post('/events', $this->eventData([
+            'title' => 'External provider without justification',
+            'trainer' => 'external',
+        ]));
+
+        $response->assertSessionHasErrors('justification');
+        $this->assertDatabaseMissing('events', ['title' => 'External provider without justification']);
+    }
+
+    public function test_external_provider_with_justification_is_saved(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $response = $this->actingAs($user)->post('/events', $this->eventData([
+            'title' => 'External provider with justification',
+            'trainer' => 'external',
+            'justification' => 'Specialist expertise is needed.',
+        ]));
+
+        $response->assertRedirect();
+        $this->assertDatabaseHas('events', [
+            'title' => 'External provider with justification',
+            'justification' => 'Specialist expertise is needed.',
+        ]);
+    }
+
+    public function test_level_one_event_can_be_submitted_without_quotes(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->post('/events', $this->eventData());
+
+        $response->assertRedirect()
+            ->assertSessionHas('ok', 'Saved as Level 1. Your brief is ready to submit for approval.');
+        $eventId = DB::table('events')->where('title', 'Team learning session')->value('id');
+        $this->assertSame(0, DB::table('quotes')->where('event_id', $eventId)->count());
+
+        $this->actingAs($user)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Submit for approval')
+            ->assertDontSee('Add quote')
+            ->assertDontSee('No quote required for this event');
+    }
+
+    public function test_event_with_quote_requirement_mentions_quotes_in_save_message(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->post('/events', $this->eventData([
+            'trainer' => 'external',
+            'justification' => 'Specialist expertise is needed.',
+            'total_cost' => 1000,
+        ]));
+
+        $response->assertRedirect()
+            ->assertSessionHas('ok', 'Saved as Level 2. Add required quotes, then submit for approval.');
+    }
+
+    public function test_refreshment_options_include_basic_drinks_and_omit_none(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->get('/events/new')->assertOk();
+
+        $response->assertDontSee('<option value="none"', false);
+        $response->assertSee('>Water, tea &amp; coffee</option>', false)
+            ->assertSee('>Water, tea &amp; coffee + snacks</option>', false)
+            ->assertSee('>Water, tea &amp; coffee + lunch</option>', false)
+            ->assertSee('>Water, tea &amp; coffee + dinner</option>', false)
+            ->assertSee('>Water, tea &amp; coffee + lunch and dinner</option>', false);
+    }
+
+    public function test_level_three_protected_period_requires_ceo_not_ccso_approval(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'event_date' => '2027-07-03',
+            'total_cost' => 300001,
+        ]);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($user)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('CEO approval required.')
+            ->assertDontSee('CCSO approval needed.');
+    }
+
     public function test_business_case_is_saved_only_for_external_events(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -73,7 +170,7 @@ class EventControllerTest extends TestCase
         $this->seed(DatabaseSeeder::class);
 
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
-        foreach (['none', 'drinks', 'snacks', 'lunch', 'dinner', 'lunch_dinner'] as $refreshment) {
+        foreach (['drinks', 'snacks', 'lunch', 'dinner', 'lunch_dinner'] as $refreshment) {
             $title = "Fasting meal normalization {$refreshment}";
             $response = $this->actingAs($user)->post('/events', $this->eventData([
                 'title' => $title,
@@ -85,7 +182,7 @@ class EventControllerTest extends TestCase
             $this->assertDatabaseHas('events', [
                 'title' => $title,
                 'refreshment' => $refreshment,
-                'fasting_meal' => ! in_array($refreshment, ['none', 'drinks'], true),
+                'fasting_meal' => ! in_array($refreshment, ['drinks'], true),
             ]);
         }
     }
@@ -110,7 +207,7 @@ class EventControllerTest extends TestCase
         $response = $this->actingAs($user)->post('/events', $this->eventData([
             'trainer' => 'third_party',
             'venue' => 'offsite',
-            'refreshment' => 'coffee',
+            'refreshment' => 'none',
             'departments' => 0,
             'total_cost' => -10,
         ]));
@@ -138,6 +235,25 @@ class EventControllerTest extends TestCase
         ]);
     }
 
+    public function test_external_provider_draft_without_justification_cannot_be_submitted(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Draft',
+            'trainer' => 'external',
+            'justification' => null,
+        ]);
+        DB::table('quotes')->insert(['event_id' => $eventId, 'vendor' => 'Provider', 'amount' => 20000]);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->post("/events/{$eventId}/submit");
+
+        $response->assertSessionHasErrors();
+        $this->assertDatabaseMissing('approvals', ['event_id' => $eventId]);
+        $this->assertDatabaseHas('events', ['id' => $eventId, 'status' => 'Draft']);
+    }
+
     public function test_quote_policy_requires_one_for_costed_external_meals_and_addons_and_three_above_threshold(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -147,7 +263,7 @@ class EventControllerTest extends TestCase
             'total_cost' => 1000,
             'trainer' => 'internal',
             'venue' => 'internal',
-            'refreshment' => 'none',
+            'refreshment' => 'drinks',
         ];
         $cases = [
             [['total_cost' => 0, 'trainer' => 'external'], 0],
@@ -183,7 +299,6 @@ class EventControllerTest extends TestCase
             [$base, 1, 'Internal provider and venue'],
             [array_merge($base, ['trainer' => 'external']), 2, 'External provider or venue'],
             [array_merge($base, ['venue' => 'external']), 2, 'External provider or venue'],
-            [array_merge($base, ['refreshment' => 'none']), 1, 'no refreshments'],
             [array_merge($base, ['refreshment' => 'snacks']), 2, 'Snacks or meals'],
             [array_merge($base, ['refreshment' => 'lunch']), 2, 'Snacks or meals'],
             [array_merge($base, ['departments' => 2]), 2, 'Two or more departments'],

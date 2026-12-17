@@ -25,13 +25,13 @@ class QuoteControllerTest extends TestCase
         $this->actingAs($owner)->post("/events/{$eventId}/quote", [
             'vendor' => 'No-file provider',
             'amount' => 1000,
-        ])->assertRedirect()->assertSessionHas('ok', 'Quote added successfully.');
+        ])->assertRedirect()->assertSessionHas('ok', 'Quote added successfully. Submit the brief when all required quotes are ready.');
 
         $this->actingAs($owner)->post("/events/{$eventId}/quote", [
             'vendor' => 'File provider',
             'amount' => 2000,
             'file' => UploadedFile::fake()->createWithContent('estimate.pdf', 'fake pdf content'),
-        ])->assertRedirect()->assertSessionHas('ok', 'Quote added successfully.');
+        ])->assertRedirect()->assertSessionHas('ok', 'Quote added successfully. Submit the brief when all required quotes are ready.');
 
         $quote = DB::table('quotes')->where('event_id', $eventId)->where('vendor', 'File provider')->first();
         $this->assertNotNull($quote->file);
@@ -50,7 +50,7 @@ class QuoteControllerTest extends TestCase
             ->assertHeader('content-disposition');
     }
 
-    public function test_zero_quote_requirement_shows_optional_quote_form_without_a_counter(): void
+    public function test_zero_quote_requirement_hides_quote_message_and_form(): void
     {
         $this->seed(DatabaseSeeder::class);
 
@@ -60,16 +60,20 @@ class QuoteControllerTest extends TestCase
             'total_cost' => 1000,
             'trainer' => 'internal',
             'venue' => 'internal',
-            'refreshment' => 'none',
+            'refreshment' => 'drinks',
         ]);
         $owner = User::where('email', 'emp@temer.et')->firstOrFail();
 
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
-            ->assertSee('No quote required for this event')
             ->assertDontSee('Quotes: 0 of 0 needed')
-            ->assertSee('Quote file (optional)')
-            ->assertSee('Add quote');
+            ->assertDontSee('No quote required for this event')
+            ->assertDontSee('Quote file (optional)')
+            ->assertDontSee('Add quote')
+            ->assertDontSee('name="vendor"', false)
+            ->assertDontSee('name="amount"', false)
+            ->assertDontSee('name="file"', false)
+            ->assertSee('Submit for approval');
     }
 
     public function test_owner_can_delete_quotes_only_while_event_is_draft_or_rejected(): void

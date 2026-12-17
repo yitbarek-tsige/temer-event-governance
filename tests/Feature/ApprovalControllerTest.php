@@ -82,7 +82,7 @@ class ApprovalControllerTest extends TestCase
         $approvals = DB::table('approvals')->where('event_id', $eventId)->where('kind', 'approve')->get();
         $cscoApproval = $approvals->firstWhere('role', 'csco');
         $this->assertCount(2, $consultations);
-        $this->assertCount(2, $approvals);
+        $this->assertCount(1, $approvals);
         $this->assertNotNull($cscoApproval);
         $this->assertTrue($consultations->every(fn ($step) => $step->status === 'Pending' && $step->due_at !== null));
         $this->assertTrue($approvals->every(fn ($step) => $step->status === 'Pending' && $step->due_at === null));
@@ -96,8 +96,7 @@ class ApprovalControllerTest extends TestCase
             ->assertSee('Notify')
             ->assertSee('Consulted')
             ->assertSee('Approver')
-            ->assertSee('Informed')
-            ->assertSee('L&D (Central Calendar)');
+            ->assertDontSee('Informed');
         $this->actingAs($ccso)->post("/events/{$eventId}/notify")->assertForbidden();
         $this->actingAs($owner)->post("/events/{$eventId}/notify")
             ->assertRedirect()
@@ -130,9 +129,14 @@ class ApprovalControllerTest extends TestCase
         $this->assertSame(1, $this->actingAs($ccso)->get('/')->assertOk()->viewData('waiting'));
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
-            ->assertSee('Consulted person: Samuel Haile')
+            ->assertSee('Consulted')
+            ->assertSee('Samuel Haile')
             ->assertSee('Comment: Department input received.')
-            ->assertSee('Approver: Selam Worku');
+            ->assertSee('Approver')
+            ->assertSee('Selam Worku')
+            ->assertSee('approval-step--responded', false)
+            ->assertSee('approval-step--pending', false)
+            ->assertDontSee('Informed');
         $calendar = $this->actingAs($departmentHead)->get('/calendar')->assertOk();
         $pendingEvent = $calendar->viewData('ev')->firstWhere('id', $eventId);
         $this->assertNotNull($pendingEvent);

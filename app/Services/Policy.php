@@ -102,8 +102,7 @@ class Policy
             }
             if (! $why) {
                 $level = 1;
-                $refreshmentReason = ($e['refreshment'] ?? 'drinks') === 'none' ? 'no refreshments' : 'basic drinks only';
-                $why[] = "Internal provider and venue, $refreshmentReason, one department, and cost within the Level 1 limit";
+                $why[] = 'Internal provider and venue, basic drinks, one department, and cost within the Level 1 limit';
             } else {
                 $level = 2;
             }
@@ -164,13 +163,13 @@ class Policy
         };
 
         if ($L == 1) {
-            $addApproval(1, $learn ? 'ld_manager' : 'dept_head', 'Level 1 approval');
+            $addApproval(1, 'ld_manager', 'Level 1 approval');
+            $addApproval(1, 'dept_head', 'Level 1 approval');
         }
         if ($L == 2) {
             $addConsult('dept_head', 'Department Head consultation');
             if ($learn) {
                 $addConsult('pc_director', 'P&C Director consultation for learning');
-                $addApproval($approveSeq, 'ld_manager', 'Learning content');
             }
             $addApproval($approveSeq, 'csco', 'Level 2 approval');
         }
@@ -178,18 +177,9 @@ class Policy
             $addConsult('coo', 'COO consultation');
             $addConsult('csco', 'CCSO consultation');
             $addApproval($approveSeq, 'ceo', 'Level 3 approval');
-            if ($learn) {
-                $addApproval($approveSeq, 'ld_manager', 'Learning content');
-            }
         }
-        if (($ev['external'] || $ev['flags'] || in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'])) && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
+        if ($L < 3 && ($ev['external'] || $ev['flags'] || in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'])) && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
             $addApproval($approveSeq, 'csco', $ev['flags'] ? 'Protected period' : 'External booking or meals');
-        }
-        if (! empty($e['addons']) && ! collect($r)->contains(fn ($x) => $x[1] === 'ld_manager' && $x[2] === 'approve')) {
-            $addApproval($approveSeq, 'ld_manager', 'Add-ons');
-        }
-        if (! empty($e['addons']) && $ev['external'] && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
-            $addApproval($approveSeq, 'csco', 'External add-on');
         }
         if ($ev['exception']) {
             $r[] = [3, $L == 1 ? 'csco' : 'ceo', 'approve', 'Exception'];

@@ -6,7 +6,7 @@
 <h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2>
 <div class="muted">{{ $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
 @foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach
-@foreach($ev['flags'] as $f)<div class="warn">Protected period: {{ $f }}. CCSO approval needed.</div>@endforeach
+@foreach($ev['flags'] as $f)<div class="warn">Protected period: {{ $f }}. {{ $ev['level'] < 3 ? 'CCSO approval needed.' : 'CEO approval required.' }}</div>@endforeach
 
 @if($isOwner && $rejection)
 <div class="warn"><b>Rejected by {{ $rejection->decider_name ?? 'approver' }}:</b> {{ $rejection->note }}</div>
@@ -16,54 +16,52 @@
     <b>Approval activity</b>
     <h3>Consulted</h3>
     @forelse($approvals->where('kind', 'consult') as $a)
-    <div class="card">
-        <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }}</b>
-        <div>Consulted person: {{ $a->assignee_name }}</div>
-        <div>Status: {{ $a->status }}</div>
-        <div>Responded by: {{ $a->decider_name ?? '—' }}</div>
-        <div>Date and time: {{ $a->decided_at ? \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') : '—' }}</div>
-        <div>Comment: {{ $a->note ?: '—' }}</div>
+    <div class="approval-step approval-step--{{ strtolower($a->status) }}">
+        <div class="approval-step-header">
+            <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }}</b>
+            <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
+        </div>
+        <div class="approval-step-details">
+            <span><b>Consulted</b> {{ $a->assignee_name }}</span>
+            @if($a->decider_name)<span><b>Responded by</b> {{ $a->decider_name }}</span>@endif
+            @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+        </div>
         @if($a->round == $currentRound && $a->status == 'Pending' && $a->due_at)
-        <span class="sla {{ $a->due_at < now() ? 'late' : '' }}">{{ $a->due_at < now() ? ' overdue' : ' due '.substr($a->due_at, 0, 10) }}</span>
+        <div class="sla {{ $a->due_at < now() ? 'late' : '' }}">{{ $a->due_at < now() ? 'Overdue' : 'Due '.substr($a->due_at, 0, 10) }}</div>
         @endif
+        @if($a->note)<div class="approval-step-note">Comment: {{ $a->note }}</div>@endif
         @if($a->reminded_at)<span class="reminder-badge">Reminder from owner · {{ \Carbon\Carbon::parse($a->reminded_at)->format('Y-m-d') }}</span>@endif
     </div>
     @empty<p class="muted">No consultations required.</p>@endforelse
 
     <h3>Approver</h3>
     @forelse($approvals->where('kind', 'approve') as $a)
-    <div class="card">
-        <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }} · Step {{ $a->seq }}</b>
-        <div>Approver: {{ $a->assignee_name }}</div>
-        <div>Status: {{ $a->status }}</div>
-        <div>Decided by: {{ $a->decider_name ?? '—' }}</div>
-        <div>Date and time: {{ $a->decided_at ? \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') : '—' }}</div>
-        <div>Comment: {{ $a->note ?: '—' }}</div>
+    <div class="approval-step approval-step--{{ strtolower($a->status) }}">
+        <div class="approval-step-header">
+            <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }} · Step {{ $a->seq }}</b>
+            <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
+        </div>
+        <div class="approval-step-details">
+            <span><b>Approver</b> {{ $a->assignee_name }}</span>
+            @if($a->decider_name)<span><b>Decided by</b> {{ $a->decider_name }}</span>@endif
+            @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+        </div>
         @if($a->round == $currentRound && $a->status == 'Pending' && $a->due_at)
-        <span class="sla {{ $a->due_at < now() ? 'late' : '' }}">{{ $a->due_at < now() ? ' overdue' : ' due '.substr($a->due_at, 0, 10) }}</span>
+        <div class="sla {{ $a->due_at < now() ? 'late' : '' }}">{{ $a->due_at < now() ? 'Overdue' : 'Due '.substr($a->due_at, 0, 10) }}</div>
         @endif
+        @if($a->note)<div class="approval-step-note">Decision note: {{ $a->note }}</div>@endif
         @if($a->reminded_at)<span class="reminder-badge">Reminder from owner · {{ \Carbon\Carbon::parse($a->reminded_at)->format('Y-m-d') }}</span>@endif
     </div>
     @empty<p class="muted">No approval steps created yet.</p>@endforelse
 
-    <h3>Informed</h3>
-    <div class="card">
-        <b>L&amp;D (Central Calendar)</b>
-        <div>Status: {{ $e->submitted_at ? 'Informed' : 'Not yet informed' }}</div>
-        <div>Date and time: {{ $e->submitted_at ? \Carbon\Carbon::parse($e->submitted_at)->format('Y-m-d H:i') : '—' }}</div>
-        <div>Comment: {{ $e->submitted_at ? 'Event is listed on the Central Calendar as Proposed.' : 'The event will be listed on the Central Calendar after submission.' }}</div>
-    </div>
     @if($canNotify)
     <form method="post" action="/events/{{ $e->id }}/notify">@csrf<button class="alt">Notify</button></form>
     @endif
 </div>
 
+@if($ev['quotes'] > 0)
 <div class="card">
-    @if($ev['quotes'] > 0)
     <b>Quotes: {{ count($quotes) }} of {{ $ev['quotes'] }} needed</b>
-    @else
-    <b>No quote required for this event</b>
-    @endif
     @forelse($quotes as $q)
     <div class="row">
         <span>{{ $q->vendor }}: {{ number_format($q->amount) }} ETB</span>
@@ -82,12 +80,18 @@
         <label>Quote file (optional)<input type="file" name="file"></label>
         <button class="alt">Add quote</button>
     </form>
+    @endif
+</div>
+@endif
+
+@if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
+<div class="card">
     <form method="post" action="/events/{{ $e->id }}/submit">@csrf
         @if($ev['exception'])<label>Exception reason (lead time not met)<textarea name="exception_reason" required></textarea></label>@endif
         <button>Submit for approval</button>
     </form>
-    @endif
 </div>
+@endif
 
 <div class="card">
     <b>Post-event report</b>
