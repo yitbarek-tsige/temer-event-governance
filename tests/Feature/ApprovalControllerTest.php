@@ -56,8 +56,9 @@ class ApprovalControllerTest extends TestCase
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
             ->assertSee('Please revise the scope.')
-            ->assertSee('Earlier round 1')
-            ->assertSee('Current round 2');
+            ->assertSee('Previous submission')
+            ->assertDontSee('Current round')
+            ->assertDontSee('Step 2');
     }
 
     public function test_consults_block_approvals_until_responded_and_owner_can_notify_overdue_steps(): void
@@ -136,12 +137,41 @@ class ApprovalControllerTest extends TestCase
             ->assertSee('Selam Worku')
             ->assertSee('approval-step--responded', false)
             ->assertSee('approval-step--pending', false)
+            ->assertDontSee('approval-sequence', false)
+            ->assertDontSee('Current round')
+            ->assertDontSee('Step 2')
+            ->assertDontSee('Responded by Samuel Haile')
+            ->assertDontSee('Actioned by Selam Worku')
             ->assertDontSee('Informed');
         $calendar = $this->actingAs($departmentHead)->get('/calendar')->assertOk();
         $pendingEvent = $calendar->viewData('ev')->firstWhere('id', $eventId);
         $this->assertNotNull($pendingEvent);
         $this->assertSame('Pending', $pendingEvent->status);
         $this->assertSame('Proposed', $pendingEvent->cal_status);
+    }
+
+    public function test_level_three_exception_submission_creates_only_one_ceo_approval(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Draft',
+            'event_date' => now()->addDay()->toDateString(),
+            'company_wide' => true,
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->post("/events/{$eventId}/submit", [
+            'exception_reason' => 'The event date cannot be moved.',
+        ])->assertRedirect();
+
+        $ceoApprovals = DB::table('approvals')
+            ->where('event_id', $eventId)
+            ->where('role', 'ceo')
+            ->where('kind', 'approve')
+            ->get();
+        $this->assertCount(1, $ceoApprovals);
+        $this->assertSame('Level 3 approval and lead-time exception', $ceoApprovals->first()->why);
     }
 
     public function test_approval_note_is_optional(): void

@@ -322,17 +322,21 @@ textarea:focus-visible {
     background: var(--card);
 }
 .approval-step--pending {
-    border-left-color: var(--brass);
-    background: var(--brass-soft);
+    border-color: #b7791f;
+    border-left-width: 6px;
+    background: #fff4d6;
+    color: #382300;
 }
 .approval-step--approved,
 .approval-step--responded {
-    border-left-color: var(--pine);
-    background: var(--pine-soft);
+    border-color: #36734a;
+    background: #e8f4e9;
+    color: #173c23;
 }
 .approval-step--rejected {
-    border-left-color: var(--bad);
-    background: var(--brass-soft);
+    border-color: #a33a32;
+    background: #fbeceb;
+    color: #4a1714;
 }
 .approval-step-header,
 .approval-step-details {
@@ -343,16 +347,32 @@ textarea:focus-visible {
 }
 .approval-step-header {
     flex-wrap: wrap;
+    justify-content: flex-start;
+}
+.approval-step-header > b {
+    flex: 1;
+}
+.approval-round {
+    display: block;
+    color: var(--muted);
+    font-size: 11px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
 }
 .approval-step-details {
     justify-content: flex-start;
     flex-wrap: wrap;
     margin-top: 5px;
-    color: var(--muted);
+    color: #4b5563;
     font-size: 13px;
 }
 .approval-step-details b {
-    color: var(--tx);
+    color: inherit;
+}
+.approval-person {
+    color: inherit;
+    font-weight: 700;
 }
 .approval-status {
     padding: 2px 9px;
@@ -364,20 +384,126 @@ textarea:focus-visible {
     font-weight: 700;
 }
 .approval-status--pending {
-    border-color: var(--brass);
-    color: var(--ink);
+    border-color: #805000;
+    background: #805000;
+    color: #fff;
 }
 .approval-status--approved,
 .approval-status--responded {
-    border-color: var(--pine);
-    color: var(--pine-text);
+    border-color: #28613a;
+    background: #28613a;
+    color: #fff;
 }
 .approval-status--rejected {
-    border-color: var(--bad);
-    color: var(--bad);
+    border-color: #8c2822;
+    background: #8c2822;
+    color: #fff;
 }
 .approval-step-note {
     margin-top: 6px;
+}
+.report-card {
+    overflow: hidden;
+}
+.report-card-header {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    margin: -2px 0 14px;
+    padding: 0 0 12px;
+    border-bottom: 1px solid var(--line);
+    background: transparent;
+    color: var(--tx);
+}
+.report-title {
+    margin: 0 0 2px;
+    font-size: 18px;
+}
+.report-complete {
+    flex: 0 0 auto;
+    padding: 3px 9px;
+    border-radius: 999px;
+    background: var(--pine-soft);
+    color: var(--pine-text);
+    font-size: 12px;
+    font-weight: 700;
+}
+.report-metrics {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
+    gap: 8px;
+    margin: 10px 0 14px;
+}
+.report-metric {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 4px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    background: var(--mist);
+}
+.report-metric span {
+    color: var(--muted);
+    font-size: 12px;
+}
+.report-metric b {
+    overflow-wrap: anywhere;
+    font-size: 15px;
+}
+.report-details {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+    gap: 8px;
+}
+.report-details > div {
+    padding: 10px;
+    border-radius: 9px;
+    background: var(--pine-soft);
+}
+.report-details p {
+    margin: 4px 0 0;
+    color: var(--muted);
+    overflow-wrap: anywhere;
+}
+@media (prefers-color-scheme: dark) {
+    .approval-step--pending {
+        border-color: #d7a342;
+        background: #3a2b10;
+        color: #fff0c2;
+    }
+    .approval-step--approved,
+    .approval-step--responded {
+        border-color: #5aa36d;
+        background: #193322;
+        color: #d7f0dc;
+    }
+    .approval-step--rejected {
+        border-color: #d16c62;
+        background: #3c201e;
+        color: #ffe0dc;
+    }
+    .approval-step-details {
+        color: #d0d5dc;
+    }
+    .approval-status--pending {
+        border-color: #d7a342;
+        background: #d7a342;
+        color: #201600;
+    }
+    .approval-status--approved,
+    .approval-status--responded {
+        border-color: #5aa36d;
+        background: #5aa36d;
+        color: #102518;
+    }
+    .approval-status--rejected {
+        border-color: #d16c62;
+        background: #d16c62;
+        color: #2a100e;
+    }
 }
 .approval-decision {
     margin: 8px 0 0;

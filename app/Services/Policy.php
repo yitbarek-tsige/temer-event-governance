@@ -176,12 +176,12 @@ class Policy
         if ($L == 3) {
             $addConsult('coo', 'COO consultation');
             $addConsult('csco', 'CCSO consultation');
-            $addApproval($approveSeq, 'ceo', 'Level 3 approval');
+            $addApproval($approveSeq, 'ceo', $ev['exception'] ? 'Level 3 approval and lead-time exception' : 'Level 3 approval');
         }
         if ($L < 3 && ($ev['external'] || $ev['flags'] || in_array($e['refreshment'] ?? '', ['snacks', 'lunch', 'dinner', 'lunch_dinner'])) && ! collect($r)->contains(fn ($x) => $x[1] === 'csco' && $x[2] === 'approve')) {
             $addApproval($approveSeq, 'csco', $ev['flags'] ? 'Protected period' : 'External booking or meals');
         }
-        if ($ev['exception']) {
+        if ($ev['exception'] && $L < 3) {
             $r[] = [3, $L == 1 ? 'csco' : 'ceo', 'approve', 'Exception'];
         }
         foreach ($r as &$x) {

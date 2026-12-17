@@ -18,12 +18,12 @@
     @forelse($approvals->where('kind', 'consult') as $a)
     <div class="approval-step approval-step--{{ strtolower($a->status) }}">
         <div class="approval-step-header">
-            <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }}</b>
+            <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
             <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
         </div>
         <div class="approval-step-details">
-            <span><b>Consulted</b> {{ $a->assignee_name }}</span>
-            @if($a->decider_name)<span><b>Responded by</b> {{ $a->decider_name }}</span>@endif
+            <span class="approval-person">{{ $a->assignee_name }}</span>
+            @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Responded by {{ $a->decider_name }}</span>@endif
             @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
         </div>
         @if($a->round == $currentRound && $a->status == 'Pending' && $a->due_at)
@@ -38,12 +38,12 @@
     @forelse($approvals->where('kind', 'approve') as $a)
     <div class="approval-step approval-step--{{ strtolower($a->status) }}">
         <div class="approval-step-header">
-            <b>@if($a->round < $currentRound)Earlier round {{ $a->round }}@else Current round {{ $a->round }}@endif · {{ $a->role_label }} · Step {{ $a->seq }}</b>
+            <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
             <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
         </div>
         <div class="approval-step-details">
-            <span><b>Approver</b> {{ $a->assignee_name }}</span>
-            @if($a->decider_name)<span><b>Decided by</b> {{ $a->decider_name }}</span>@endif
+            <span class="approval-person">{{ $a->assignee_name }}</span>
+            @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Actioned by {{ $a->decider_name }}</span>@endif
             @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
         </div>
         @if($a->round == $currentRound && $a->status == 'Pending' && $a->due_at)
@@ -96,17 +96,21 @@
 <div class="card">
     <b>Post-event report</b>
     @if($report)
-    <div>Attendance: {{ $report->attendance }}</div>
-    <div>No-shows: {{ $report->no_shows }}</div>
-    <div>Feedback summary: {{ $report->feedback_summary ?: '—' }}</div>
-    <div>Estimated cost: {{ number_format($e->total_cost, 2) }} ETB</div>
-    <div>Actual cost: {{ $report->actual_cost !== null ? number_format($report->actual_cost, 2).' ETB' : '—' }}</div>
+    <div class="report-metrics">
+        <div class="report-metric"><span>Attendance</span><b>{{ number_format($report->attendance) }}</b></div>
+        <div class="report-metric"><span>No-shows</span><b>{{ number_format($report->no_shows) }}</b></div>
+        <div class="report-metric"><span>Estimated cost</span><b>{{ number_format($e->total_cost, 2) }} ETB</b></div>
+        <div class="report-metric"><span>Actual cost</span><b>{{ $report->actual_cost !== null ? number_format($report->actual_cost, 2).' ETB' : '—' }}</b></div>
+        <div class="report-metric"><span>Cost per participant</span><b>{{ $report->attendance > 0 && $report->actual_cost !== null ? number_format($report->actual_cost / $report->attendance, 2).' ETB' : '—' }}</b></div>
+    </div>
     @if($report->actual_cost !== null && $report->actual_cost > $e->total_cost)
     <div class="warn"><b>Over budget</b> by {{ number_format($report->actual_cost - $e->total_cost, 2) }} ETB.</div>
     @endif
-    <div>Cost per participant: {{ $report->attendance > 0 && $report->actual_cost !== null ? number_format($report->actual_cost / $report->attendance, 2).' ETB' : '—' }}</div>
-    <div>Outcome measure: {{ $report->outcome_measure ?: '—' }}</div>
-    <div>Outcome result: {{ $report->outcome_result ?: '—' }}</div>
+    <div class="report-details">
+        <div><b>Feedback</b><p>{{ $report->feedback_summary ?: 'No feedback summary provided.' }}</p></div>
+        <div><b>Outcome measure</b><p>{{ $report->outcome_measure ?: '—' }}</p></div>
+        <div><b>Outcome result</b><p>{{ $report->outcome_result ?: '—' }}</p></div>
+    </div>
     @if($canEditReport && ! $reportEditing)
     <a href="{{ route('events.show', ['id' => $e->id, 'edit_report' => 1]) }}"><button class="alt">Edit report</button></a>
     @endif

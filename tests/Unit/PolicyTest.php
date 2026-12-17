@@ -64,6 +64,20 @@ class PolicyTest extends TestCase
         $this->assertSame(['ceo'], array_column(array_filter($chain, fn ($step) => $step[2] === 'approve'), 1));
     }
 
+    public function test_level_three_exception_is_included_in_a_single_ceo_approval(): void
+    {
+        $chain = Policy::chain(
+            ['event_type' => 'business', 'refreshment' => 'drinks'],
+            ['level' => 3, 'external' => false, 'flags' => [], 'exception' => true],
+            [],
+        );
+        $approvals = array_values(array_filter($chain, fn ($step) => $step[2] === 'approve'));
+
+        $this->assertSame(1, count($approvals));
+        $this->assertSame('ceo', $approvals[0][1]);
+        $this->assertSame('Level 3 approval and lead-time exception', $approvals[0][3]);
+    }
+
     public function test_owner_consultation_is_skipped_without_climbing_to_another_role(): void
     {
         $chain = Policy::chain(

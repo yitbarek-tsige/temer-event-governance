@@ -39,7 +39,10 @@ class ReportsControllerTest extends TestCase
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
             ->assertSee('Over budget')
-            ->assertSee('Cost per participant: 1,250.00 ETB')
+            ->assertSee('Cost per participant')
+            ->assertSee('1,250.00 ETB')
+            ->assertSee('report-metrics', false)
+            ->assertSee('report-details', false)
             ->assertSee('Edit report');
         $this->actingAs($owner)->get("/events/{$eventId}?edit_report=1")
             ->assertOk()
@@ -63,6 +66,7 @@ class ReportsControllerTest extends TestCase
             'event_id' => $eventId,
             'attendance' => 10,
             'no_shows' => 1,
+            'feedback_summary' => 'Participants rated the event highly.',
             'actual_cost' => 15000,
             'outcome_measure' => 'Attendance',
             'outcome_result' => 'Target met',
@@ -74,7 +78,13 @@ class ReportsControllerTest extends TestCase
         $this->actingAs($ldManager)->get('/reports')
             ->assertOk()
             ->assertSee('Customer Service Basics')
-            ->assertSee('1,500.00 ETB');
+            ->assertSee('1,500.00 ETB')
+            ->assertSee('Participants rated the event highly.')
+            ->assertSee('report-card', false)
+            ->assertSee('report-metrics', false)
+            ->assertSee('report-details', false)
+            ->assertSee('<h3 class="report-title">Customer Service Basics</h3>', false)
+            ->assertDontSee('<a href="'.route('events.show', $eventId).'"', false);
 
         $employee = User::where('email', 'emp@temer.et')->firstOrFail();
         $this->actingAs($employee)->get('/reports')->assertForbidden();
