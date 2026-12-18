@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Services\Policy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -13,11 +12,21 @@ class ApprovalController extends Controller
         $u = $r->user();
         $currentRounds = DB::table('approvals')->select('event_id', DB::raw('MAX(round) as round'))->groupBy('event_id');
         $baseQuery = fn () => DB::table('approvals as a')->joinSub($currentRounds, 'current_rounds', fn ($join) => $join->on('current_rounds.event_id', '=', 'a.event_id')->on('current_rounds.round', '=', 'a.round'))
-            ->join('events as e', 'e.id', '=', 'a.event_id')->where('e.status', 'Pending')->where('a.status', 'Pending')->whereNotNull('a.due_at')->whereIn('a.role', $u->roles)->where('e.owner_id', '!=', $u->id)
+            ->join('events as e', 'e.id', '=', 'a.event_id')->where('e.status', 'Pending')->where('a.status', 'Pending')->whereIn('a.role', $u->roles)->where('e.owner_id', '!=', $u->id)
             ->select('a.*', 'e.title', 'e.level', 'e.event_date', 'e.total_cost')
-            ->orderBy('a.due_at');
+            ->orderBy('e.event_date')
+            ->orderBy('e.id');
         $consultRows = $baseQuery()->where('a.kind', 'consult')->get();
-        $approvalRows = $baseQuery()->where('a.kind', 'approve')->get();
+        $approvalRows = $baseQuery()->where('a.kind', 'approve')
+            ->whereNotExists(function ($query) {
+                $query->selectRaw('1')
+                    ->from('approvals as pending_consults')
+                    ->whereColumn('pending_consults.event_id', 'a.event_id')
+                    ->whereColumn('pending_consults.round', 'a.round')
+                    ->where('pending_consults.kind', 'consult')
+                    ->where('pending_consults.status', 'Pending');
+            })
+            ->get();
 
         return view('inbox', compact('consultRows', 'approvalRows'));
     }
@@ -29,7 +38,7 @@ class ApprovalController extends Controller
         $event = DB::table('events')->find($approval->event_id);
         abort_unless($event, 404);
         $currentRound = DB::table('approvals')->where('event_id', $event->id)->max('round');
-        abort_unless($event->status === 'Pending' && $approval->round == $currentRound && $approval->kind === 'consult' && $approval->status === 'Pending' && $approval->due_at && $r->user()->hasAny([$approval->role]) && $event->owner_id != $r->user()->id, 403, 'Not your consultation to respond to.');
+        abort_unless($event->status === 'Pending' && $approval->round == $currentRound && $approval->kind === 'consult' && $approval->status === 'Pending' && $r->user()->hasAny([$approval->role]) && $event->owner_id != $r->user()->id, 403, 'Not your consultation to respond to.');
 
         $data = $r->validate(['comment' => 'required|string|max:2000']);
         DB::table('approvals')->where('id', $approval->id)->update([
@@ -38,7 +47,6 @@ class ApprovalController extends Controller
             'decided_at' => now(),
             'note' => $data['comment'],
         ]);
-        Policy::activate($event->id);
 
         return back()->with('ok', 'Comment sent.');
     }
@@ -50,7 +58,23 @@ class ApprovalController extends Controller
         $event = DB::table('events')->find($approval->event_id);
         abort_unless($event, 404);
         $currentRound = DB::table('approvals')->where('event_id', $event->id)->max('round');
-        abort_unless($event->status === 'Pending' && $approval->round == $currentRound && $approval->kind === 'approve' && $approval->status === 'Pending' && $approval->due_at && $r->user()->hasAny([$approval->role]) && $event->owner_id != $r->user()->id, 403, 'Not yours to decide.');
+        $hasPendingConsultations = DB::table('approvals')
+            ->where('event_id', $event->id)
+            ->where('round', $approval->round)
+            ->where('kind', 'consult')
+            ->where('status', 'Pending')
+            ->exists();
+        abort_unless(
+            $event->status === 'Pending'
+                && $approval->round == $currentRound
+                && $approval->kind === 'approve'
+                && $approval->status === 'Pending'
+                && ! $hasPendingConsultations
+                && $r->user()->hasAny([$approval->role])
+                && $event->owner_id != $r->user()->id,
+            403,
+            'Not yours to decide.'
+        );
 
         $data = $r->validate(
             ['approve' => 'required|boolean', 'note' => 'nullable|required_if:approve,0|string|max:2000'],
@@ -67,8 +91,6 @@ class ApprovalController extends Controller
             DB::table('events')->where('id', $event->id)->update(['status' => 'Rejected']);
         } elseif (! DB::table('approvals')->where('event_id', $event->id)->where('round', $currentRound)->where('kind', 'approve')->where('status', '!=', 'Approved')->exists()) {
             DB::table('events')->where('id', $event->id)->update(['status' => 'Approved', 'cal_status' => 'Approved', 'approved_at' => now()]);
-        } else {
-            Policy::activate($event->id);
         }
 
         return back();

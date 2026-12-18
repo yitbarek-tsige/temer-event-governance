@@ -4,7 +4,7 @@
 <p class="muted">All event briefs and their requested details.</p>
 @php
     $eventTypeLabels = ['learning' => 'Learning', 'culture' => 'Culture & Recognition', 'external' => 'External', 'business' => 'Business'];
-    $refreshmentLabels = ['none' => 'None', 'drinks' => 'Water, tea & coffee', 'snacks' => 'Snacks', 'lunch' => 'Lunch', 'dinner' => 'Dinner', 'lunch_dinner' => 'Lunch + dinner'];
+    $refreshmentLabels = ['drinks' => 'Water, tea, coffee', 'snacks' => 'Water, tea, coffee + snack', 'lunch' => 'Water, tea, coffee + snack + lunch', 'lunch_dinner' => 'Water, tea, coffee + snack + lunch + dinner'];
     $durationLabels = ['1h' => '1 hour', '2h' => '2 hours', 'half' => 'Half day', 'full' => 'Full day'];
 @endphp
 @forelse($eventRequests as $e)
@@ -27,10 +27,11 @@
         <div><b>Schedule</b><p>{{ $durationLabels[$e->duration] ?? $e->duration }} · {{ $e->start_time ? substr($e->start_time, 0, 5) : 'Start time not set' }}@if($e->end_time)–{{ substr($e->end_time, 0, 5) }}@endif</p></div>
         <div><b>Venue</b><p>{{ $e->venue === 'external' ? 'External' : 'Internal' }}{{ $e->venue_name ? ' · '.$e->venue_name : '' }}</p></div>
         <div><b>Provider</b><p>{{ $e->trainer === 'external' ? 'External provider' : 'Internal provider' }}</p></div>
-        <div><b>Refreshments</b><p>{{ $refreshmentLabels[$e->refreshment] ?? ucfirst($e->refreshment) }}{{ $e->fasting_meal ? ' · Fasting meal' : '' }}</p></div>
+        <div><b>Refreshments</b><p>{{ $refreshmentLabels[$e->refreshment] ?? ucfirst($e->refreshment) }}{{ $e->fasting_option ? ' · Fasting option' : '' }}</p></div>
         <div><b>Scope</b><p>{{ $e->company_wide ? 'Company-wide' : $e->departments.' department'.($e->departments == 1 ? '' : 's') }}</p></div>
         <div><b>Add-ons</b><p>{{ $e->addons ?: 'None specified' }}</p></div>
         <div><b>Budget holder / estimated cost</b><p>{{ $e->budget_holder }} · {{ number_format($e->total_cost, 2) }} ETB</p></div>
+        <div><b>Cost per head</b><p>{{ $e->cost_per_head !== null ? number_format($e->cost_per_head, 2).' ETB' : 'Not provided' }}</p></div>
         <div><b>Outcome measure</b><p>{{ $e->outcome_measure ?: 'Not specified' }}</p></div>
         @php
             $additionalRequirements = array_filter([
@@ -50,6 +51,20 @@
 @endforelse
 @else
 <h2>Dashboard</h2>
+@if($eventNotifications->isNotEmpty())
+<div class="card">
+    <b>New event notifications</b>
+    @foreach($eventNotifications as $notification)
+    <div class="row-card">
+        <span class="row-card-main">
+            <span class="row-card-title">{{ $notification->data['event_title'] }}</span>
+            <span class="row-card-meta">{{ $notification->data['event_date'] }} · Submitted by {{ $notification->data['owner_name'] }}</span>
+        </span>
+        <form method="post" action="{{ route('notifications.open', ['id' => $notification->id]) }}">@csrf<button class="alt">Open event</button></form>
+    </div>
+    @endforeach
+</div>
+@endif
 <div class="dashboard-summary">
     <div class="card summary-card summary-list-card">
         <a class="summary-link" href="/inbox"><b>{{ $waiting }}</b><span>waiting for your input or decision</span></a>
@@ -60,7 +75,6 @@
         </a>
         @endforeach
     </div>
-    <a class="card summary-card summary-link" href="/inbox"><b>{{ $overdue }}</b><span>approvals past the 2-day SLA</span></a>
 </div>
 <div class="card"><b>Upcoming events (60 me days)</b>
 @forelse($upcoming as $e)

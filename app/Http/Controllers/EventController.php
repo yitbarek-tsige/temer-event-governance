@@ -2,16 +2,19 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use App\Notifications\LevelOneEventSubmitted;
 use App\Services\Policy;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 class EventController extends Controller
 {
-    const F = ['title', 'objective', 'audience', 'outcome_measure', 'budget_holder', 'event_type', 'business_case', 'event_date', 'start_time', 'end_time', 'duration', 'trainer', 'venue', 'venue_name', 'tier', 'refreshment', 'departments', 'addons', 'justification', 'total_cost'];
+    const F = ['title', 'objective', 'audience', 'outcome_measure', 'budget_holder', 'event_type', 'business_case', 'event_date', 'start_time', 'end_time', 'duration', 'trainer', 'venue', 'venue_name', 'tier', 'refreshment', 'departments', 'addons', 'justification', 'total_cost', 'cost_per_head'];
 
-    const B = ['company_wide', 'senior_guests', 'media_gov_guests', 'overnight', 'fasting_meal'];
+    const B = ['company_wide', 'senior_guests', 'media_gov_guests', 'overnight', 'fasting_option'];
 
     public function own($id, $r)
     {
@@ -28,8 +31,8 @@ class EventController extends Controller
         foreach (self::B as $b) {
             $d[$b] = $r->boolean($b);
         }
-        if (! in_array($d['refreshment'] ?? null, ['snacks', 'lunch', 'dinner', 'lunch_dinner'], true)) {
-            $d['fasting_meal'] = false;
+        if (! in_array($d['refreshment'] ?? null, ['snacks', 'lunch', 'lunch_dinner'], true)) {
+            $d['fasting_option'] = false;
         }
 
         return $d;
@@ -39,7 +42,7 @@ class EventController extends Controller
     {
         $u = $r->user();
         $q = DB::table('events as e')->join('users as o', 'o.id', '=', 'e.owner_id')->select('e.*', 'o.name as owner')->orderBy('event_date');
-        if (! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'ceo', 'event'])) {
+        if (! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event'])) {
             $q->where(fn ($w) => $w->where('e.owner_id', $u->id)->orWhere('e.status', 'Approved'));
         }
 
@@ -70,15 +73,16 @@ class EventController extends Controller
             'duration' => 'required',
             'trainer' => 'required|in:internal,external',
             'venue' => 'required|in:internal,external',
-            'refreshment' => 'sometimes|in:drinks,snacks,lunch,dinner,lunch_dinner',
+            'refreshment' => 'sometimes|in:drinks,snacks,lunch,lunch_dinner',
             'departments' => 'sometimes|integer|min:1',
             'total_cost' => 'sometimes|numeric|min:0',
+            'cost_per_head' => 'nullable|numeric|min:0',
             'tier' => 'required',
             'justification' => 'nullable|required_if:trainer,external|string',
         ]);
         $d = $this->data($r);
         $ev = Policy::evaluate($d);
-        $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'flags' => json_encode($ev['flags']), 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
+        $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
 
         $message = "Saved as Level {$ev['level']}.";
         $message .= $ev['quotes'] > 0
@@ -106,7 +110,6 @@ class EventController extends Controller
             'pc_director' => 'P&C Director',
             'csco' => 'CCSO',
             'coo' => 'COO',
-            'ceo' => 'CEO',
         ];
         $roleOwners = [];
         foreach (DB::table('users')->get(['name', 'roles']) as $user) {
@@ -129,14 +132,6 @@ class EventController extends Controller
         $report = DB::table('reports')->where('event_id', $id)->first();
         $isOwner = $e->owner_id == auth()->id();
         $reportEditing = $isOwner && request()->boolean('edit_report') && $report;
-        $canNotify = $isOwner && $e->status === 'Pending' && DB::table('approvals')
-            ->where('event_id', $id)
-            ->where('round', $currentRound)
-            ->whereIn('kind', ['consult', 'approve'])
-            ->where('status', 'Pending')
-            ->whereNotNull('due_at')
-            ->where('due_at', '<', now())
-            ->exists();
 
         return view('events.show', [
             'e' => $e,
@@ -144,7 +139,6 @@ class EventController extends Controller
             'approvals' => $approvals,
             'currentRound' => $currentRound,
             'rejection' => $rejection,
-            'canNotify' => $canNotify,
             'quotes' => DB::table('quotes')->where('event_id', $id)->get(),
             'report' => $report,
             'reportEditing' => $reportEditing,
@@ -200,29 +194,42 @@ class EventController extends Controller
                 if ($n < $ev['quotes']) {
                     $block[] = "Upload at least {$ev['quotes']} written quote(s); you have $n.";
                 }
-                if ($ev['exception'] && ! trim($r->exception_reason ?? '')) {
-                    $block[] = 'Lead time not met: write an exception reason.';
-                }
                 if (in_array('An external provider needs a written justification.', $ev['issues'], true)) {
                     $block[] = 'An external provider needs a written justification.';
+                }
+                $chain = Policy::chain((array) $e, $ev, $u->roles);
+                if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
+                    $block[] = 'No eligible approver is available for this event owner.';
+                }
+                $ccsoUsers = $ev['level'] === 1 ? User::whereJsonContains('roles', 'csco')->get() : collect();
+                if ($ev['level'] === 1 && $ccsoUsers->isEmpty()) {
+                    $block[] = 'No CCSO account is available to notify.';
                 }
                 if ($block) {
                     return back()->withErrors($block);
                 }
                 $round = (DB::table('approvals')->where('event_id', $id)->max('round') ?? 0) + 1;
-                foreach (Policy::chain((array) $e, $ev, $u->roles) as [$seq, $role, $kind, $why]) {
-                    DB::table('approvals')->insert(['event_id' => $id, 'round' => $round, 'seq' => $seq, 'role' => $role, 'kind' => $kind, 'why' => $why]);
+                foreach ($chain as [$seq, $role, $kind, $why]) {
+                    DB::table('approvals')->insert([
+                        'event_id' => $id,
+                        'round' => $round,
+                        'seq' => $seq,
+                        'role' => $role,
+                        'kind' => $kind,
+                        'status' => $kind === 'inform' ? 'Informed' : 'Pending',
+                        'why' => $why,
+                    ]);
                 }
-                DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'cal_status' => 'Proposed', 'submitted_at' => now(), 'exception_reason' => $r->exception_reason, 'level' => $ev['level'], 'flags' => json_encode($ev['flags'])]);
-                Policy::activate($id);
+                DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'cal_status' => 'Proposed', 'submitted_at' => now(), 'level' => $ev['level']]);
+                if ($ev['level'] === 1) {
+                    Notification::send($ccsoUsers, new LevelOneEventSubmitted(
+                        (int) $id,
+                        $e->title,
+                        $e->event_date,
+                        $u->name,
+                    ));
+                }
                 break;
-            case 'notify': $event = $this->own($id, $r);
-                abort_unless($event->status === 'Pending', 403, 'Only pending events have active approval steps.');
-                $round = DB::table('approvals')->where('event_id', $id)->max('round');
-                $reminded = DB::table('approvals')->where('event_id', $id)->where('round', $round)->whereIn('kind', ['consult', 'approve'])->where('status', 'Pending')->whereNotNull('due_at')->where('due_at', '<', now())->update(['reminded_at' => now()]);
-                abort_unless($reminded > 0, 403, 'There are no overdue active steps to notify.');
-
-                return back()->with('ok', 'Reminder sent to overdue participants.');
             case 'report': $this->own($id, $r);
                 abort_unless(in_array($e->status, ['Approved', 'Completed'], true), 403, 'Reports can only be saved for approved events.');
                 $data = $r->validate([
@@ -256,7 +263,7 @@ class EventController extends Controller
         foreach ($ev as $i => $a) {
             foreach ($ev->slice($i + 1) as $b) {
                 if ($a->event_date == $b->event_date && $a->venue_name && $a->venue_name == $b->venue_name && ($a->start_time ?? '') < ($b->end_time ?? '24') && ($b->start_time ?? '') < ($a->end_time ?? '24')) {
-                    $clash[] = "{$a->title} and {$b->title} overlap at {$a->venue_name}. The first-approved event keeps the slot; L&D tells the later owner within 2 working days.";
+                    $clash[] = "{$a->title} and {$b->title} overlap at {$a->venue_name}. The first-approved event keeps the slot; L&D will tell the later owner.";
                 }
             }
         }

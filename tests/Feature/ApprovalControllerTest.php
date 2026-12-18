@@ -3,10 +3,12 @@
 namespace Tests\Feature;
 
 use App\Models\User;
-use Carbon\Carbon;
+use App\Notifications\LevelOneEventSubmitted;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 class ApprovalControllerTest extends TestCase
@@ -16,13 +18,14 @@ class ApprovalControllerTest extends TestCase
     public function test_rejection_requires_a_note_and_resubmission_creates_a_new_round(): void
     {
         $this->seed(DatabaseSeeder::class);
+        Notification::fake();
         $eventId = DB::table('events')->value('id');
         DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
         $owner = User::where('email', 'emp@temer.et')->firstOrFail();
         $approver = User::where('email', 'ld@temer.et')->firstOrFail();
 
         $this->actingAs($owner)->post("/events/{$eventId}/submit")->assertRedirect();
-        $firstRoundApproval = DB::table('approvals')->where('event_id', $eventId)->where('round', 1)->first();
+        $firstRoundApproval = DB::table('approvals')->where('event_id', $eventId)->where('round', 1)->where('kind', 'approve')->first();
 
         $this->actingAs($approver)->from("/events/{$eventId}")->post("/approvals/{$firstRoundApproval->id}", [
             'approve' => '0',
@@ -50,128 +53,122 @@ class ApprovalControllerTest extends TestCase
         $inbox->assertSee('class="row-card"', false)->assertSee('href="/events/'.$eventId.'"', false);
         $dashboard = $this->actingAs($approver)->get('/')->assertOk();
         $this->assertSame(1, $dashboard->viewData('waiting'));
-        $this->assertCount(1, $dashboard->viewData('waitingItems'));
-        $this->assertSame($eventId, $dashboard->viewData('waitingItems')->first()->id);
 
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
             ->assertSee('Please revise the scope.')
             ->assertSee('Previous submission')
-            ->assertDontSee('Current round')
-            ->assertDontSee('Step 2');
+            ->assertDontSee('CEO');
     }
 
-    public function test_consults_block_approvals_until_responded_and_owner_can_notify_overdue_steps(): void
+    public function test_level_two_consults_block_ccso_until_ld_and_department_head_respond(): void
     {
         $this->seed(DatabaseSeeder::class);
+        Notification::fake();
         $eventId = DB::table('events')->value('id');
         DB::table('events')->where('id', $eventId)->update([
             'status' => 'Draft',
-            'cal_status' => 'Proposed',
-            'trainer' => 'external',
-            'justification' => 'External expertise is required.',
+            'refreshment' => 'snacks',
         ]);
         DB::table('quotes')->insert(['event_id' => $eventId, 'vendor' => 'Provider', 'amount' => 20000]);
         $owner = User::where('email', 'emp@temer.et')->firstOrFail();
         $departmentHead = User::where('email', 'head@temer.et')->firstOrFail();
-        $pcDirector = User::where('email', 'pc@temer.et')->firstOrFail();
+        $ldManager = User::where('email', 'ld@temer.et')->firstOrFail();
         $ccso = User::where('email', 'csco@temer.et')->firstOrFail();
 
-        $this->assertDatabaseHas('settings', ['k' => 'sla_days', 'v' => '2']);
         $this->actingAs($owner)->post("/events/{$eventId}/submit")->assertRedirect();
+        Notification::assertNotSentTo($ccso, LevelOneEventSubmitted::class);
         $consultations = DB::table('approvals')->where('event_id', $eventId)->where('kind', 'consult')->orderBy('id')->get();
-        $approvals = DB::table('approvals')->where('event_id', $eventId)->where('kind', 'approve')->get();
-        $cscoApproval = $approvals->firstWhere('role', 'csco');
+        $ccsoApproval = DB::table('approvals')->where('event_id', $eventId)->where('kind', 'approve')->first();
         $this->assertCount(2, $consultations);
-        $this->assertCount(1, $approvals);
-        $this->assertNotNull($cscoApproval);
-        $this->assertTrue($consultations->every(fn ($step) => $step->status === 'Pending' && $step->due_at !== null));
-        $this->assertTrue($approvals->every(fn ($step) => $step->status === 'Pending' && $step->due_at === null));
+        $this->assertSame(['ld_manager', 'dept_head'], $consultations->pluck('role')->all());
+        $this->assertSame('csco', $ccsoApproval->role);
         $this->assertSame(1, $this->actingAs($departmentHead)->get('/')->assertOk()->viewData('waiting'));
         $this->assertSame(0, $this->actingAs($ccso)->get('/')->assertOk()->viewData('waiting'));
+        $this->actingAs($ccso)->post("/approvals/{$ccsoApproval->id}", ['approve' => '1'])->assertForbidden();
 
-        $this->actingAs($owner)->get("/events/{$eventId}")->assertDontSee('Notify');
-        DB::table('approvals')->where('id', $consultations[0]->id)->update(['due_at' => now()->subMinute()]);
-        $this->actingAs($owner)->get("/events/{$eventId}")
-            ->assertOk()
-            ->assertSee('Notify')
-            ->assertSee('Consulted')
-            ->assertSee('Approver')
-            ->assertDontSee('Informed');
-        $this->actingAs($ccso)->post("/events/{$eventId}/notify")->assertForbidden();
-        $this->actingAs($owner)->post("/events/{$eventId}/notify")
-            ->assertRedirect()
-            ->assertSessionHas('ok', 'Reminder sent to overdue participants.');
-        $remindedAt = DB::table('approvals')->where('id', $consultations[0]->id)->value('reminded_at');
-        $this->assertNotNull($remindedAt);
-
-        $consultInbox = $this->actingAs($departmentHead)->get('/inbox')->assertOk();
-        $this->assertCount(1, $consultInbox->viewData('consultRows'));
-        $consultInbox->assertSee('Reminder from owner')
-            ->assertSee(Carbon::parse($remindedAt)->format('Y-m-d'));
-        $this->actingAs($ccso)->post("/approvals/{$cscoApproval->id}", ['approve' => '1'])->assertForbidden();
-        $this->actingAs($departmentHead)->post("/approvals/{$consultations[0]->id}", ['approve' => '0'])->assertForbidden();
-
-        $this->actingAs($departmentHead)->post("/approvals/{$consultations[0]->id}/respond", [])
-            ->assertSessionHasErrors('comment');
-        $this->actingAs($departmentHead)->post("/approvals/{$consultations[0]->id}/respond", [
+        $this->actingAs($departmentHead)->post("/approvals/{$consultations[1]->id}/respond", [
             'comment' => 'Department input received.',
         ])->assertRedirect();
-        $this->assertDatabaseHas('approvals', ['id' => $consultations[0]->id, 'status' => 'Responded', 'note' => 'Department input received.']);
-        $this->assertDatabaseHas('approvals', ['id' => $cscoApproval->id, 'due_at' => null]);
+        $this->actingAs($ccso)->get('/inbox')->assertOk()->assertViewHas('approvalRows', fn ($rows) => $rows->isEmpty());
 
-        $this->actingAs($pcDirector)->post("/approvals/{$consultations[1]->id}/respond", [
-            'comment' => 'Learning consultation complete.',
+        $this->actingAs($ldManager)->post("/approvals/{$consultations[0]->id}/respond", [
+            'comment' => 'L&D input received.',
         ])->assertRedirect();
-        $this->assertDatabaseMissing('approvals', ['id' => $cscoApproval->id, 'due_at' => null]);
 
         $activeApprovals = $this->actingAs($ccso)->get('/inbox')->assertOk();
         $this->assertCount(1, $activeApprovals->viewData('approvalRows'));
-        $this->assertSame(1, $this->actingAs($ccso)->get('/')->assertOk()->viewData('waiting'));
+        $this->actingAs($ccso)->post("/approvals/{$ccsoApproval->id}", ['approve' => '1'])->assertRedirect();
+        $this->assertDatabaseHas('events', ['id' => $eventId, 'status' => 'Approved']);
+
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
+            ->assertSee('Informed')
+            ->assertSee('L&D (Central Calendar)', false)
             ->assertSee('Consulted')
-            ->assertSee('Samuel Haile')
-            ->assertSee('Comment: Department input received.')
+            ->assertSee('L&D input received.')
+            ->assertSee('Department input received.')
             ->assertSee('Approver')
-            ->assertSee('Selam Worku')
-            ->assertSee('approval-step--responded', false)
-            ->assertSee('approval-step--pending', false)
-            ->assertDontSee('approval-sequence', false)
-            ->assertDontSee('Current round')
-            ->assertDontSee('Step 2')
-            ->assertDontSee('Responded by Samuel Haile')
-            ->assertDontSee('Actioned by Selam Worku')
-            ->assertDontSee('Informed');
-        $calendar = $this->actingAs($departmentHead)->get('/calendar')->assertOk();
-        $pendingEvent = $calendar->viewData('ev')->firstWhere('id', $eventId);
-        $this->assertNotNull($pendingEvent);
-        $this->assertSame('Pending', $pendingEvent->status);
-        $this->assertSame('Proposed', $pendingEvent->cal_status);
+            ->assertDontSee('SLA')
+            ->assertDontSee('Notify');
     }
 
-    public function test_level_three_exception_submission_creates_only_one_ceo_approval(): void
+    public function test_level_one_submission_informs_ccso_by_email_and_in_app(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Notification::fake();
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+        $ccso = User::where('email', 'csco@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->post("/events/{$eventId}/submit")->assertRedirect();
+
+        Notification::assertSentTo($ccso, LevelOneEventSubmitted::class, function (LevelOneEventSubmitted $notification, array $channels) use ($eventId): bool {
+            $this->assertSame(['database', 'mail'], $channels);
+
+            return $notification->eventId === $eventId
+                && $notification->eventTitle === 'Customer Service Basics';
+        });
+        $this->assertDatabaseHas('approvals', [
+            'event_id' => $eventId,
+            'role' => 'csco',
+            'kind' => 'inform',
+            'status' => 'Informed',
+        ]);
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('CCSO')
+            ->assertSee('Informed');
+    }
+
+    public function test_ccso_can_open_their_in_app_event_notification(): void
     {
         $this->seed(DatabaseSeeder::class);
         $eventId = DB::table('events')->value('id');
-        DB::table('events')->where('id', $eventId)->update([
-            'status' => 'Draft',
-            'event_date' => now()->addDay()->toDateString(),
-            'company_wide' => true,
+        $ccso = User::where('email', 'csco@temer.et')->firstOrFail();
+        $notificationId = (string) Str::uuid();
+        DB::table('notifications')->insert([
+            'id' => $notificationId,
+            'type' => LevelOneEventSubmitted::class,
+            'notifiable_type' => User::class,
+            'notifiable_id' => $ccso->id,
+            'data' => json_encode(['event_id' => $eventId]),
+            'created_at' => now(),
+            'updated_at' => now(),
         ]);
-        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
 
-        $this->actingAs($owner)->post("/events/{$eventId}/submit", [
-            'exception_reason' => 'The event date cannot be moved.',
-        ])->assertRedirect();
+        $this->actingAs($ccso)->post("/notifications/{$notificationId}/open")
+            ->assertRedirect("/events/{$eventId}");
 
-        $ceoApprovals = DB::table('approvals')
-            ->where('event_id', $eventId)
-            ->where('role', 'ceo')
-            ->where('kind', 'approve')
-            ->get();
-        $this->assertCount(1, $ceoApprovals);
-        $this->assertSame('Level 3 approval and lead-time exception', $ceoApprovals->first()->why);
+        $this->assertDatabaseHas('notifications', [
+            'id' => $notificationId,
+            'notifiable_id' => $ccso->id,
+        ]);
+        $this->assertNotNull(DB::table('notifications')->where('id', $notificationId)->value('read_at'));
+
+        $employee = User::where('email', 'emp@temer.et')->firstOrFail();
+        $this->actingAs($employee)->post("/notifications/{$notificationId}/open")->assertForbidden();
     }
 
     public function test_approval_note_is_optional(): void
@@ -187,7 +184,6 @@ class ApprovalControllerTest extends TestCase
             'role' => 'ld_manager',
             'kind' => 'approve',
             'status' => 'Pending',
-            'due_at' => now()->addDay(),
         ]);
 
         $this->actingAs($approver)->post("/approvals/{$approvalId}", ['approve' => '1'])->assertRedirect();

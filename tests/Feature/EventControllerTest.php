@@ -46,6 +46,21 @@ class EventControllerTest extends TestCase
         ]);
     }
 
+    public function test_estimated_cost_per_head_is_saved_when_provided(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($user)->post('/events', $this->eventData([
+            'cost_per_head' => 1250.50,
+        ]))->assertRedirect();
+
+        $this->assertDatabaseHas('events', [
+            'title' => 'Team learning session',
+            'cost_per_head' => 1250.50,
+        ]);
+    }
+
     public function test_external_provider_requires_justification_when_saving_event(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -109,38 +124,52 @@ class EventControllerTest extends TestCase
         ]));
 
         $response->assertRedirect()
-            ->assertSessionHas('ok', 'Saved as Level 2. Add required quotes, then submit for approval.');
+            ->assertSessionHas('ok', 'Saved as Level 1. Add required quotes, then submit for approval.');
     }
 
-    public function test_refreshment_options_include_basic_drinks_and_omit_none(): void
+    public function test_refreshment_options_match_the_four_package_choices(): void
     {
         $this->seed(DatabaseSeeder::class);
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
 
         $response = $this->actingAs($user)->get('/events/new')->assertOk();
 
-        $response->assertDontSee('<option value="none"', false);
-        $response->assertSee('>Water, tea &amp; coffee</option>', false)
-            ->assertSee('>Water, tea &amp; coffee + snacks</option>', false)
-            ->assertSee('>Water, tea &amp; coffee + lunch</option>', false)
-            ->assertSee('>Water, tea &amp; coffee + dinner</option>', false)
-            ->assertSee('>Water, tea &amp; coffee + lunch and dinner</option>', false);
+        $response->assertDontSee('<option value="none"', false)
+            ->assertSee('<option value="drinks" selected>Water, tea, coffee</option>', false)
+            ->assertSee('<option value="snacks">Water, tea, coffee + snack</option>', false)
+            ->assertSee('<option value="lunch">Water, tea, coffee + snack + lunch</option>', false)
+            ->assertSee('<option value="lunch_dinner">Water, tea, coffee + snack + lunch + dinner</option>', false)
+            ->assertSee('Fasting option');
     }
 
-    public function test_level_three_protected_period_requires_ceo_not_ccso_approval(): void
+    public function test_event_submission_has_no_lead_time_exception_or_ceo_step(): void
     {
         $this->seed(DatabaseSeeder::class);
         $eventId = DB::table('events')->value('id');
         DB::table('events')->where('id', $eventId)->update([
-            'event_date' => '2027-07-03',
+            'status' => 'Draft',
+            'event_date' => now()->addDay()->toDateString(),
             'total_cost' => 300001,
+            'company_wide' => true,
+        ]);
+        DB::table('quotes')->insert([
+            ['event_id' => $eventId, 'vendor' => 'Provider One', 'amount' => 100000],
+            ['event_id' => $eventId, 'vendor' => 'Provider Two', 'amount' => 100000],
+            ['event_id' => $eventId, 'vendor' => 'Provider Three', 'amount' => 100000],
         ]);
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
 
-        $this->actingAs($user)->get("/events/{$eventId}")
-            ->assertOk()
-            ->assertSee('CEO approval required.')
-            ->assertDontSee('CCSO approval needed.');
+        $this->actingAs($user)->post("/events/{$eventId}/submit")
+            ->assertRedirect()
+            ->assertSessionHasNoErrors();
+
+        $this->assertDatabaseHas('approvals', [
+            'event_id' => $eventId,
+            'role' => 'ld_manager',
+            'kind' => 'approve',
+        ]);
+        $this->assertDatabaseMissing('approvals', ['event_id' => $eventId, 'role' => 'ceo']);
+        $this->assertDatabaseMissing('approvals', ['event_id' => $eventId, 'kind' => 'approve', 'role' => 'csco']);
     }
 
     public function test_business_case_is_saved_only_for_external_events(): void
@@ -165,24 +194,24 @@ class EventControllerTest extends TestCase
         }
     }
 
-    public function test_fasting_meal_is_saved_only_for_refreshments_that_include_food(): void
+    public function test_fasting_option_is_saved_only_for_refreshments_that_include_food(): void
     {
         $this->seed(DatabaseSeeder::class);
 
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
-        foreach (['drinks', 'snacks', 'lunch', 'dinner', 'lunch_dinner'] as $refreshment) {
-            $title = "Fasting meal normalization {$refreshment}";
+        foreach (['drinks', 'snacks', 'lunch', 'lunch_dinner'] as $refreshment) {
+            $title = "Fasting option normalization {$refreshment}";
             $response = $this->actingAs($user)->post('/events', $this->eventData([
                 'title' => $title,
                 'refreshment' => $refreshment,
-                'fasting_meal' => true,
+                'fasting_option' => true,
             ]));
 
             $response->assertRedirect();
             $this->assertDatabaseHas('events', [
                 'title' => $title,
                 'refreshment' => $refreshment,
-                'fasting_meal' => ! in_array($refreshment, ['drinks'], true),
+                'fasting_option' => $refreshment !== 'drinks',
             ]);
         }
     }
@@ -283,33 +312,16 @@ class EventControllerTest extends TestCase
         }
     }
 
-    public function test_event_levels_follow_the_level_one_two_and_three_criteria(): void
+    public function test_event_level_depends_only_on_refreshment_option(): void
     {
         $this->seed(DatabaseSeeder::class);
 
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
-        $base = [
-            'trainer' => 'internal',
-            'venue' => 'internal',
-            'refreshment' => 'drinks',
-            'departments' => 1,
-            'total_cost' => 50000,
-        ];
         $cases = [
-            [$base, 1, 'Internal provider and venue'],
-            [array_merge($base, ['trainer' => 'external']), 2, 'External provider or venue'],
-            [array_merge($base, ['venue' => 'external']), 2, 'External provider or venue'],
-            [array_merge($base, ['refreshment' => 'snacks']), 2, 'Snacks or meals'],
-            [array_merge($base, ['refreshment' => 'lunch']), 2, 'Snacks or meals'],
-            [array_merge($base, ['departments' => 2]), 2, 'Two or more departments'],
-            [array_merge($base, ['total_cost' => 50000.01]), 2, 'Level 1 limit'],
-            [array_merge($base, ['total_cost' => 300000]), 2, 'Level 1 limit'],
-            [array_merge($base, ['company_wide' => true]), 3, 'Company-wide audience'],
-            [array_merge($base, ['senior_guests' => true]), 3, 'External guests or speakers'],
-            [array_merge($base, ['media_gov_guests' => true]), 3, 'Media or government guests'],
-            [array_merge($base, ['overnight' => true]), 3, 'Overnight travel'],
-            [array_merge($base, ['total_cost' => 300000.01]), 3, 'Level 2 limit'],
-            [array_merge($base, ['total_cost' => 300001, 'trainer' => 'external']), 3, 'Level 2 limit'],
+            [['refreshment' => 'drinks', 'total_cost' => 1000000, 'company_wide' => true, 'trainer' => 'external'], 1, 'Water, tea and coffee only'],
+            [['refreshment' => 'snacks'], 2, 'Refreshments include food'],
+            [['refreshment' => 'lunch'], 2, 'Refreshments include food'],
+            [['refreshment' => 'lunch_dinner', 'total_cost' => 0], 2, 'Refreshments include food'],
         ];
 
         foreach ($cases as [$input, $level, $reason]) {

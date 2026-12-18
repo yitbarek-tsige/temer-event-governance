@@ -14,8 +14,6 @@
         </span>
     </a>
     <div class="card approval-decision">
-        @if($x->reminded_at)<span class="reminder-badge">Reminder from owner · {{ \Carbon\Carbon::parse($x->reminded_at)->format('Y-m-d') }}</span>@endif
-        <div class="sla {{ $x->due_at<now()?'late':'' }}">{{ $x->due_at<now()?'Overdue':'Due '.substr($x->due_at,0,10) }} (2 working day SLA)</div>
         <form method="post" action="/approvals/{{ $x->id }}/respond">@csrf
             <label>Comment<textarea name="comment" required maxlength="2000"></textarea></label>
             <button>Send comment</button>
@@ -39,8 +37,6 @@
         </span>
     </a>
     <div class="card approval-decision">
-        @if($x->reminded_at)<span class="reminder-badge">Reminder from owner · {{ \Carbon\Carbon::parse($x->reminded_at)->format('Y-m-d') }}</span>@endif
-        <div class="sla {{ $x->due_at<now()?'late':'' }}">{{ $x->due_at<now()?'Overdue':'Due '.substr($x->due_at,0,10) }} (2 working day SLA)</div>
         <form method="post" action="/approvals/{{ $x->id }}">@csrf
             <label>Decision note (required to reject)<textarea name="note"></textarea></label>
             <div class="row">
