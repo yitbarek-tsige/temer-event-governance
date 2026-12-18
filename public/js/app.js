@@ -27,3 +27,25 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
   const e=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML};
   document.getElementById('prev').innerHTML=`<div class=ok>Required approval: <span class="lvl l${p.level}">Level ${p.level}</span> (locked)<div class=muted>${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+p.flags.map(i=>`<div class=warn>Protected period: ${e(i)}. ${p.level<3?'CCSO approval needed.':'CEO approval required.'}</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
  f.addEventListener('change',()=>{syncConditionalFields();save();prev()});syncConditionalFields();show();prev()}
+(async function initCapacitorShell(){
+ const cap=window.Capacitor;
+ if(!cap||!cap.isNativePlatform||!cap.isNativePlatform())return;
+ const plugins=cap.Plugins||{};
+ try{await plugins.SystemBars?.setStyle?.({style:'DARK'})}catch{}
+ try{await plugins.StatusBar?.setStyle?.({style:'DARK'});await plugins.StatusBar?.setBackgroundColor?.({color:'#202b12'})}catch{}
+ try{await plugins.SplashScreen?.hide?.()}catch{}
+ if(plugins.App?.addListener){
+  plugins.App.addListener('backButton',({canGoBack})=>{
+   const brief=document.getElementById('brief');
+   if(brief){
+    const steps=[...brief.querySelectorAll('.fs')];
+    const activeIndex=steps.findIndex(el=>el.classList.contains('on'));
+    const backBtn=document.getElementById('bk');
+    if(activeIndex>0&&backBtn){backBtn.click();return}
+   }
+   const atRoot=location.pathname==='/'||location.pathname==='/login';
+   if(canGoBack&&!atRoot){window.history.back()}
+   else{plugins.App.exitApp()}
+  });
+ }
+})();

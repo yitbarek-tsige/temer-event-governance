@@ -39,7 +39,7 @@ class EventController extends Controller
     {
         $u = $r->user();
         $q = DB::table('events as e')->join('users as o', 'o.id', '=', 'e.owner_id')->select('e.*', 'o.name as owner')->orderBy('event_date');
-        if (! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'ceo'])) {
+        if (! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'ceo', 'event'])) {
             $q->where(fn ($w) => $w->where('e.owner_id', $u->id)->orWhere('e.status', 'Approved'));
         }
 

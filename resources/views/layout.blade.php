@@ -1,5 +1,5 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Temer Events</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="csrf-token" content="{{ csrf_token() }}"><link rel="stylesheet" href="/css/app.css?v=20261217-1"></head><body>
+<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Temer Events</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#202b12">
+<meta name="csrf-token" content="{{ csrf_token() }}"><link rel="stylesheet" href="/css/app.css?v=20261217-2"></head><body>
 <header>
 <a class="brand" href="/" aria-label="Temer Events home">
 <img src="{{ asset('images/temer-logo.png') }}" alt=""><span>Temer Events</span>
@@ -30,4 +30,4 @@
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>
 <span>Sign out</span></button></form>
 </nav>@endauth
-<script src="/js/app.js"></script></body></html>
+<script src="/js/app.js?v=20261217-2"></script></body></html>

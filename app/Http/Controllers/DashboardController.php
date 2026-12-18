@@ -10,6 +10,18 @@ class DashboardController extends Controller
     public function index(Request $r)
     {
         $u = $r->user();
+        if ($u->hasAny(['event'])) {
+            return view('dashboard', [
+                'eventRole' => true,
+                'eventRequests' => DB::table('events as e')
+                    ->join('users as o', 'o.id', '=', 'e.owner_id')
+                    ->select('e.*', 'o.name as owner')
+                    ->orderBy('e.event_date')
+                    ->orderBy('e.id')
+                    ->get(),
+            ]);
+        }
+
         $ev = DB::table('events');
         $currentRoundQuery = fn () => DB::table('approvals as a')
             ->joinSub(DB::table('approvals')->select('event_id', DB::raw('MAX(round) as round'))->groupBy('event_id'), 'current_rounds',
@@ -31,6 +43,6 @@ class DashboardController extends Controller
             'overdue' => $currentRoundQuery()->where('a.due_at', '<', now())->count(),
             'mine' => DB::table('events')->where('owner_id', $u->id)->orderByDesc('id')->limit(5)->get()];
 
-        return view('dashboard', $d);
+        return view('dashboard', ['eventRole' => false] + $d);
     }
 }
