@@ -11,7 +11,7 @@
     </div>
     <a class="card summary-card summary-link" href="/inbox"><b>{{ $overdue }}</b><span>approvals past the 2-day SLA</span></a>
 </div>
-<div class="card"><b>Upcoming events (60 days)</b>
+<div class="card"><b>Upcoming events (60 me days)</b>
 @forelse($upcoming as $e)
 <a class="row-card" href="/events/{{ $e->id }}">
     <span class="row-card-main"><span class="row-card-title">{{ $e->title }}</span><span class="row-card-meta">{{ $e->event_date }}</span></span>
