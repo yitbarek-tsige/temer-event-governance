@@ -7,7 +7,7 @@
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
 </a>
 <h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2>
-<div class="muted">{{ $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
+<div class="muted">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
 @foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach
 
 @if($isOwner && $rejection)
@@ -39,13 +39,18 @@
                 default => ucfirst($e->event_type),
             } }}</p></div>
             @if($e->business_case)<div><b>Business case</b><p>{{ $e->business_case }}</p></div>@endif
-            <div><b>Schedule</b><p>{{ $e->event_date }} · {{ match($e->duration) {
+            <div><b>Schedule</b><p>@if($e->is_recurring)Recurring · {{ ucfirst($e->recurrence_frequency) }} · {{ $e->recurrence_start }} to {{ $e->recurrence_end }}@else{{ $e->event_date }}@endif · {{ match($e->duration) {
                 '1h' => '1 hour',
                 '2h' => '2 hours',
                 'half' => 'Half day',
                 'full' => 'Full day',
                 default => $e->duration,
-            } }} · {{ $e->start_time ? \Carbon\Carbon::parse($e->start_time)->format('g:i A') : 'Start time not set' }}@if($e->end_time)–{{ \Carbon\Carbon::parse($e->end_time)->format('g:i A') }}@endif</p></div>
+            } }} · {{ $e->start_time ? \Carbon\Carbon::parse($e->start_time)->format('g:i A') : 'Start time not set' }}@if($e->end_time)–{{ \Carbon\Carbon::parse($e->end_time)->format('g:i A') }}@endif</p>
+            @if($e->is_recurring)
+            <small>Occurrence dates ({{ count($occurrenceDates) }}): {{ implode(', ', $occurrenceDates) }}</small>
+            <p>Cost per event: {{ number_format($e->cost_per_event, 2) }} ETB</p>
+            @endif
+            </div>
             <div><b>Venue</b><p>{{ $e->venue === 'external' ? 'External' : 'Internal' }}{{ $e->venue_name ? ' · '.$e->venue_name : '' }}</p></div>
             <div><b>Provider</b><p>{{ $e->trainer === 'external' ? 'External provider' : 'Internal provider' }}</p></div>
             <div><b>Participant tier</b><p>{{ $e->tier }}</p></div>

@@ -12,7 +12,7 @@
     <a class="row-card" href="/events/{{ $e->id }}">
         <span class="row-card-main">
             <span class="row-card-title">{{ $e->title }}</span>
-            <span class="row-card-meta">{{ $e->event_date }} · {{ $e->owner }}</span>
+            <span class="row-card-meta">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }} · {{ $e->owner }}</span>
         </span>
         <span class="row-card-side">
             <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
@@ -81,7 +81,7 @@
         <b>Upcoming events (next 60 days)</b>
         @forelse($upcoming as $e)
         <a class="row-card" href="/events/{{ $e->id }}">
-            <span class="row-card-main"><span class="row-card-title">{{ $e->title }}</span><span class="row-card-meta">{{ $e->event_date }}</span></span>
+            <span class="row-card-main"><span class="row-card-title">{{ $e->title }}</span><span class="row-card-meta">{{ $e->display_date }}</span></span>
             <span class="row-card-side"><span class="lvl l{{ $e->level }}">L{{ $e->level }}</span><span class="row-card-status">{{ $e->status }}</span><span class="row-card-chevron" aria-hidden="true">›</span></span>
         </a>
         @empty<p class="muted">No approved events in the next 60 days.</p>@endforelse
@@ -94,7 +94,7 @@
 <div class="card"><b>Your events</b>
 @forelse($mine as $e)
 <a class="row-card" href="/events/{{ $e->id }}">
-    <span class="row-card-main"><span class="row-card-title">{{ $e->title }}</span><span class="row-card-meta">{{ $e->event_date }}</span></span>
+    <span class="row-card-main"><span class="row-card-title">{{ $e->title }}</span><span class="row-card-meta">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }}</span></span>
     <span class="row-card-side"><span class="lvl l{{ $e->level }}">L{{ $e->level }}</span><span class="row-card-status">{{ $e->status }}</span><span class="row-card-chevron" aria-hidden="true">›</span></span>
 </a>
 @empty<p class="muted">You have no events yet.</p>@endforelse

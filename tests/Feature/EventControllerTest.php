@@ -132,6 +132,100 @@ class EventControllerTest extends TestCase
             ->assertDontSee('Overnight travel');
     }
 
+    public function test_recurring_daily_brief_calculates_total_and_shows_each_calendar_occurrence(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $data = $this->eventData([
+            'is_recurring' => '1',
+            'recurrence_frequency' => 'daily',
+            'recurrence_start' => '2027-01-10',
+            'recurrence_end' => '2027-01-12',
+            'cost_per_event' => '1250.50',
+        ]);
+        unset($data['event_date']);
+
+        $this->actingAs($user)->post('/events', $data)
+            ->assertRedirect();
+
+        $event = DB::table('events')->where('title', 'Team learning session')->first();
+        $this->assertSame('2027-01-10', $event->event_date);
+        $this->assertSame(1, $event->is_recurring);
+        $this->assertSame('daily', $event->recurrence_frequency);
+        $this->assertSame('2027-01-10', $event->recurrence_start);
+        $this->assertSame('2027-01-12', $event->recurrence_end);
+        $this->assertDatabaseHas('events', [
+            'id' => $event->id,
+            'cost_per_event' => 1250.50,
+            'total_cost' => 3751.50,
+        ]);
+
+        $this->actingAs($user)->get("/events/{$event->id}")
+            ->assertOk()
+            ->assertSee('Occurrence dates (3): 2027-01-10, 2027-01-11, 2027-01-12');
+
+        DB::table('events')->where('id', $event->id)->update(['status' => 'Approved', 'cal_status' => 'Approved']);
+        $calendarUser = User::where('email', 'head@temer.et')->firstOrFail();
+        $calendarResponse = $this->actingAs($calendarUser)->get('/calendar')->assertOk();
+        $calendarResponse->assertSee('2027-01-10')
+            ->assertSee('2027-01-11')
+            ->assertSee('2027-01-12');
+    }
+
+    public function test_recurring_brief_rejects_an_end_date_more_than_three_months_after_start(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $data = $this->eventData([
+            'is_recurring' => '1',
+            'recurrence_frequency' => 'weekly',
+            'recurrence_start' => '2027-01-01',
+            'recurrence_end' => '2027-04-02',
+            'cost_per_event' => '500',
+        ]);
+        unset($data['event_date']);
+
+        $this->actingAs($user)->from('/events/new')->post('/events', $data)
+            ->assertRedirect('/events/new')
+            ->assertSessionHasErrors([
+                'recurrence_end' => 'Recurring events can span a maximum of three months.',
+            ]);
+
+        $this->assertDatabaseMissing('events', ['title' => 'Team learning session']);
+    }
+
+    public function test_recurring_schedule_frequency_generates_expected_dates(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $cases = [
+            ['daily', '2027-01-01', '2027-01-03', ['2027-01-01', '2027-01-02', '2027-01-03']],
+            ['weekly', '2027-01-01', '2027-01-20', ['2027-01-01', '2027-01-08', '2027-01-15']],
+            ['biweekly', '2027-01-01', '2027-01-30', ['2027-01-01', '2027-01-15', '2027-01-29']],
+            ['monthly', '2027-01-31', '2027-04-30', ['2027-01-31', '2027-02-28', '2027-03-31', '2027-04-30']],
+        ];
+
+        foreach ($cases as [$frequency, $startDate, $endDate, $expectedDates]) {
+            $data = $this->eventData([
+                'title' => "Recurring {$frequency} event",
+                'is_recurring' => '1',
+                'recurrence_frequency' => $frequency,
+                'recurrence_start' => $startDate,
+                'recurrence_end' => $endDate,
+                'cost_per_event' => '100',
+            ]);
+            unset($data['event_date']);
+
+            $this->actingAs($user)->post('/events', $data)->assertRedirect();
+
+            $event = DB::table('events')->where('title', "Recurring {$frequency} event")->first();
+            $response = $this->actingAs($user)->get("/events/{$event->id}")->assertOk();
+            foreach ($expectedDates as $date) {
+                $response->assertSee($date);
+            }
+        }
+    }
+
     public function test_draft_owner_can_edit_and_update_event_brief(): void
     {
         $this->seed(DatabaseSeeder::class);

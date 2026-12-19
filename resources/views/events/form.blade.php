@@ -19,7 +19,26 @@
         <option value="business" @selected(old('event_type', $event->event_type ?? '') === 'business')>Business</option>
     </select></label>
     <label id="business-case-field" hidden>Business case<textarea name="business_case" rows="3">{{ old('business_case', $event->business_case ?? '') }}</textarea></label>
-    <label>Date<input type="date" name="event_date" value="{{ old('event_date', $event->event_date ?? '') }}" required></label>
+    <label class="chk"><input type="checkbox" id="recurring-toggle" name="is_recurring" value="1" @checked(old('is_recurring', $event->is_recurring ?? false))> Recurring event</label>
+    <div id="single-date-field">
+        <label>Date<input type="date" name="event_date" value="{{ old('event_date', $event->event_date ?? '') }}" required></label>
+    </div>
+    <div id="recurrence-fields" hidden>
+        <label>Frequency<select name="recurrence_frequency">
+            <option value="">Select frequency</option>
+            <option value="daily" @selected(old('recurrence_frequency', $event->recurrence_frequency ?? '') === 'daily')>Daily</option>
+            <option value="weekly" @selected(old('recurrence_frequency', $event->recurrence_frequency ?? '') === 'weekly')>Weekly</option>
+            <option value="biweekly" @selected(old('recurrence_frequency', $event->recurrence_frequency ?? '') === 'biweekly')>Every 2 weeks</option>
+            <option value="monthly" @selected(old('recurrence_frequency', $event->recurrence_frequency ?? '') === 'monthly')>Monthly</option>
+        </select></label>
+        <div class="row">
+            <label>Start date<input type="date" name="recurrence_start" value="{{ old('recurrence_start', $event->recurrence_start ?? '') }}"></label>
+            <label>End date<input type="date" name="recurrence_end" value="{{ old('recurrence_end', $event->recurrence_end ?? '') }}"></label>
+        </div>
+        <p class="muted">Maximum recurring period is 3 months.</p>
+        <div id="recurrence-warning" class="warn" role="alert" hidden></div>
+        <div id="occurrence-list" aria-live="polite"></div>
+    </div>
     <div class="row">
         <label>Start<input type="time" name="start_time" value="{{ old('start_time', substr($event->start_time ?? '', 0, 5)) }}"></label>
         <label>End<input type="time" name="end_time" value="{{ old('end_time', substr($event->end_time ?? '', 0, 5)) }}"></label>
@@ -60,7 +79,14 @@
 </div>
 <div class="fs">
     <h3>3. Scope and cost</h3>
-    <label>Estimated cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $event->total_cost ?? 0) }}" min="0"></label>
+    <div id="single-cost-field">
+        <label>Estimated cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $event->total_cost ?? 0) }}" min="0"></label>
+    </div>
+    <div id="recurring-cost-field" hidden>
+        <label>Cost per event (ETB)<input type="number" name="cost_per_event" value="{{ old('cost_per_event', $event->cost_per_event ?? '') }}" min="0" step="0.01"></label>
+        <small>Estimated total cost (cost per event × occurrences): <b id="calculated-total-label">0.00 ETB</b></small>
+        <input type="hidden" name="total_cost" id="calculated-total-cost" value="0">
+    </div>
     <label>Cost per head (ETB)<input type="number" name="cost_per_head" value="{{ old('cost_per_head', $event->cost_per_head ?? '') }}" min="0" step="0.01"></label>
     <label>Departments involved<input type="number" name="departments" value="{{ old('departments', $event->departments ?? 1) }}" min="1"></label>
     @foreach(['senior_guests' => 'External guests or speakers', 'media_gov_guests' => 'Media or government guests'] as $key => $label)

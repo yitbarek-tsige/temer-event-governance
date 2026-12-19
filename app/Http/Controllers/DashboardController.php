@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\EventSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -49,7 +50,33 @@ class DashboardController extends Controller
             ->orderBy('e.id')
             ->limit(3)
             ->get();
-        $d = ['upcoming' => DB::table('events')->where('status', 'Approved')->whereBetween('event_date', [now()->toDateString(), now()->addDays(60)->toDateString()])->orderBy('event_date')->limit(8)->get(),
+        $upcomingStart = now()->toDateString();
+        $upcomingEnd = now()->addDays(60)->toDateString();
+        $upcoming = DB::table('events')->where('status', 'Approved')
+            ->where(function ($query) use ($upcomingStart, $upcomingEnd) {
+                $query->whereBetween('event_date', [$upcomingStart, $upcomingEnd])
+                    ->orWhere(function ($recurring) use ($upcomingStart, $upcomingEnd) {
+                        $recurring->where('is_recurring', true)
+                            ->whereDate('recurrence_start', '<=', $upcomingEnd)
+                            ->whereDate('recurrence_end', '>=', $upcomingStart);
+                    });
+            })
+            ->orderBy('event_date')
+            ->get()
+            ->map(function ($event) use ($upcomingStart, $upcomingEnd) {
+                $dates = $event->is_recurring
+                    ? EventSchedule::occurrences($event->recurrence_start, $event->recurrence_end, $event->recurrence_frequency)
+                    : [$event->event_date];
+                $event->display_date = collect($dates)->first(
+                    fn (string $date) => $date >= $upcomingStart && $date <= $upcomingEnd
+                );
+
+                return $event->display_date ? $event : null;
+            })
+            ->filter()
+            ->take(8)
+            ->values();
+        $d = ['upcoming' => $upcoming,
             'byLevel' => (clone $ev)->selectRaw('level l, count(*) n')->groupBy('level')->pluck('n', 'l'), 'byStatus' => (clone $ev)->selectRaw('status s, count(*) n')->groupBy('status')->pluck('n', 's'),
             'waiting' => $currentRoundQuery()->whereIn('a.role', $u->roles)->where('e.owner_id', '!=', $u->id)->whereIn('a.kind', ['consult', 'approve'])->where(function ($query) {
                 $query->where('a.kind', 'consult')

@@ -27,12 +27,71 @@ document.querySelectorAll('.event-tabs').forEach(tabList=>{
   })
  })
 });
-const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAll('.fs')];let s=0,key='temer_'+f.dataset.draft+'_v3';
- try{const d=JSON.parse(localStorage[key]||'{}');for(const[k,v]of Object.entries(d)){const i=f.elements[k];if(i)i.type==='checkbox'?i.checked=v:i.value=v}}catch{}
- const save=()=>{try{const d={};[...f.elements].forEach(i=>{if(i.name&&i.name[0]!=='_')d[i.name]=i.type==='checkbox'?i.checked:i.value});localStorage[key]=JSON.stringify(d)}catch{}};
+const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAll('.fs')];let s=0,key='temer_'+f.dataset.draft+'_v4';
+ try{const d=JSON.parse(localStorage[key]||'{}');for(const[k,v]of Object.entries(d)){[...f.elements].filter(i=>i.name===k).forEach(i=>i.type==='checkbox'?i.checked=v:i.value=v)}}catch{}
+ const save=()=>{try{const d={};[...f.elements].forEach(i=>{if(i.name&&i.name[0]!=='_'&&(i.name!=='total_cost'||!i.disabled))d[i.name]=i.type==='checkbox'?i.checked:i.value});localStorage[key]=JSON.stringify(d)}catch{}};
  const businessCase=f.elements.business_case,businessCaseField=document.getElementById('business-case-field');
  const fastingOption=f.elements.fasting_option,fastingOptionField=document.getElementById('fasting-option-field');
  const justification=f.elements.justification,justificationField=document.getElementById('justification-field');
+ const recurring=f.elements.is_recurring,dateField=document.getElementById('single-date-field'),recurrenceFields=document.getElementById('recurrence-fields');
+ const occurrenceList=document.getElementById('occurrence-list'),recurrenceWarning=document.getElementById('recurrence-warning');
+ const recurrenceStart=f.elements.recurrence_start,recurrenceEnd=f.elements.recurrence_end,frequency=f.elements.recurrence_frequency;
+ const singleCostField=document.getElementById('single-cost-field'),recurringCostField=document.getElementById('recurring-cost-field');
+ const singleCost=f.querySelector('#single-cost-field [name="total_cost"]'),calculatedCost=document.getElementById('calculated-total-cost');
+ const costPerEvent=f.elements.cost_per_event;
+ const dateValue=date=>`${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,'0')}-${String(date.getDate()).padStart(2,'0')}`;
+ const parseDate=value=>value?new Date(`${value}T00:00:00`):null;
+ const lastDay=(year,month)=>new Date(year,month+1,0).getDate();
+ const addMonths=(date,months)=>{const year=date.getFullYear(),month=date.getMonth()+months,day=Math.min(date.getDate(),lastDay(year,month));return new Date(year,month,day)};
+ const generateDates=()=>{
+  const start=parseDate(recurrenceStart.value),end=parseDate(recurrenceEnd.value),step=frequency.value;
+  if(!start||!end||!step||end<start)return [];
+  const maxEnd=addMonths(start,3);
+  if(end>maxEnd)return [];
+  const dates=[];
+  for(let index=0;;index++){
+   let date=new Date(start);
+   if(step==='daily')date.setDate(start.getDate()+index);
+   if(step==='weekly')date.setDate(start.getDate()+index*7);
+   if(step==='biweekly')date.setDate(start.getDate()+index*14);
+   if(step==='monthly')date=addMonths(start,index);
+   if(date>end)break;
+   dates.push(dateValue(date));
+  }
+  return dates
+ };
+ const updateRecurrence=()=>{
+  const isRecurring=recurring.checked;
+  dateField.hidden=isRecurring;recurrenceFields.hidden=!isRecurring;
+  f.elements.event_date.disabled=isRecurring;f.elements.event_date.required=!isRecurring;
+  frequency.disabled=!isRecurring;frequency.required=isRecurring;
+  recurrenceStart.disabled=!isRecurring;recurrenceStart.required=isRecurring;
+  recurrenceEnd.disabled=!isRecurring;recurrenceEnd.required=isRecurring;
+  costPerEvent.disabled=!isRecurring;costPerEvent.required=isRecurring;
+  singleCostField.hidden=isRecurring;singleCost.disabled=isRecurring;
+  recurringCostField.hidden=!isRecurring;calculatedCost.disabled=!isRecurring;
+  recurrenceEnd.setCustomValidity('');
+  recurrenceWarning.hidden=true;occurrenceList.replaceChildren();
+  if(!isRecurring)return;
+  const start=parseDate(recurrenceStart.value),end=parseDate(recurrenceEnd.value);
+  if(start){
+   const maxEnd=addMonths(start,3);recurrenceEnd.max=dateValue(maxEnd);
+   if(end&&end>maxEnd){
+    const message='The end date exceeds the maximum recurring period of 3 months.';
+    recurrenceWarning.textContent=message;recurrenceWarning.hidden=false;recurrenceEnd.setCustomValidity(message);
+    return;
+   }
+  }else{recurrenceEnd.removeAttribute('max')}
+  const dates=generateDates();
+  if(dates.length){
+   const title=document.createElement('p');title.className='muted';title.textContent=`${dates.length} occurrence${dates.length===1?'':'s'}:`;
+   const list=document.createElement('ul');dates.forEach(value=>{const item=document.createElement('li');item.textContent=value;list.append(item)});
+   occurrenceList.append(title,list)
+  }
+  const total=(Number(costPerEvent.value)||0)*dates.length;
+  document.getElementById('calculated-total-label').textContent=`${total.toFixed(2)} ETB`;
+  calculatedCost.value=total.toFixed(2)
+ };
  const syncConditionalFields=()=>{
   const isExternal=f.elements.event_type.value==='external';
   businessCaseField.hidden=!isExternal;businessCase.required=isExternal;
@@ -41,15 +100,26 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
   const includesFood=['snacks','lunch','lunch_dinner'].includes(f.elements.refreshment.value);
   fastingOptionField.hidden=!includesFood;
   if(!includesFood)fastingOption.checked=false;
+  updateRecurrence()
  };
  const show=()=>{steps.forEach((e,i)=>e.classList.toggle('on',i===s));document.getElementById('bk').style.display=s?'':'none';const n=document.getElementById('nx');n.textContent=s<2?'Next':f.dataset.submitLabel;n.type=s<2?'button':'submit'};
- document.getElementById('nx').onclick=e=>{if(s<2){e.preventDefault();s++;show()}};document.getElementById('bk').onclick=()=>{s--;show()};
+ document.getElementById('nx').onclick=e=>{
+  if(s<2){
+   e.preventDefault();
+   const invalid=s===0?[...steps[s].querySelectorAll('input,select,textarea')].find(field=>field.required&&!field.disabled&&!field.checkValidity()):null;
+   if(invalid){invalid.reportValidity();return}
+   s++;show()
+  }
+ };
+ document.getElementById('bk').onclick=()=>{s--;show()};
  f.addEventListener('submit',()=>{try{localStorage.removeItem(key)}catch{}});
  const prev=async()=>{const r=await fetch('/events/preview',{method:'POST',headers:{'X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content,Accept:'application/json'},body:new FormData(f)});if(!r.ok)return;const p=await r.json();
   const e=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML};
   const approvalPath=p.level===1?'L&D approves.':'L&D and Department Head are consulted; CCSO approves.';
   document.getElementById('package-preview').innerHTML=`<div class=ok>Approval path: <span class="lvl l${p.level}">Level ${p.level}</span><div class=muted>${e(approvalPath)} ${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
- f.addEventListener('change',()=>{syncConditionalFields();save();prev()});syncConditionalFields();show();prev()}
+ f.addEventListener('change',()=>{syncConditionalFields();save();prev()});
+ f.addEventListener('input',()=>{updateRecurrence();save()});
+ syncConditionalFields();show();prev()}
 (async function initCapacitorShell(){
  const cap=window.Capacitor;
  if(!cap||!cap.isNativePlatform||!cap.isNativePlatform())return;

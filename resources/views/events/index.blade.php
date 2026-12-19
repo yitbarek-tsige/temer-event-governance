@@ -8,7 +8,7 @@
     <span class="row-card-side">
         <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
         <span class="row-card-status">{{ $e->status }}</span>
-        <span class="row-card-meta">{{ $e->event_date }}</span>
+        <span class="row-card-meta">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }}</span>
         <span class="row-card-chevron" aria-hidden="true">›</span>
     </span>
 </a>

@@ -2,15 +2,17 @@
 
 namespace App\Http\Controllers;
 
+use App\Services\EventSchedule;
 use App\Services\Policy;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\Validator;
 
 class EventController extends Controller
 {
-    const F = ['title', 'objective', 'audience', 'outcome_measure', 'budget_holder', 'event_type', 'business_case', 'event_date', 'start_time', 'end_time', 'duration', 'trainer', 'venue', 'venue_name', 'tier', 'refreshment', 'departments', 'addons', 'justification', 'total_cost', 'cost_per_head'];
+    const F = ['title', 'objective', 'audience', 'outcome_measure', 'budget_holder', 'event_type', 'business_case', 'event_date', 'is_recurring', 'recurrence_frequency', 'recurrence_start', 'recurrence_end', 'start_time', 'end_time', 'duration', 'trainer', 'venue', 'venue_name', 'tier', 'refreshment', 'departments', 'addons', 'justification', 'total_cost', 'cost_per_event', 'cost_per_head'];
 
     const B = ['company_wide', 'senior_guests', 'media_gov_guests', 'overnight', 'fasting_option'];
 
@@ -25,12 +27,25 @@ class EventController extends Controller
     public function data(Request $r): array
     {
         $d = $r->only(self::F);
+        $d['is_recurring'] = $r->boolean('is_recurring');
         $d['business_case'] = ($d['event_type'] ?? null) === 'external' ? ($d['business_case'] ?? null) : null;
         foreach (self::B as $b) {
             $d[$b] = $r->boolean($b);
         }
         if (! in_array($d['refreshment'] ?? null, ['snacks', 'lunch', 'lunch_dinner'], true)) {
             $d['fasting_option'] = false;
+        }
+        if ($d['is_recurring']) {
+            $d['event_date'] = $d['recurrence_start'] ?? null;
+            $occurrences = isset($d['recurrence_start'], $d['recurrence_end'], $d['recurrence_frequency'])
+                ? EventSchedule::occurrences($d['recurrence_start'], $d['recurrence_end'], $d['recurrence_frequency'])
+                : [];
+            $d['total_cost'] = round((float) ($d['cost_per_event'] ?? 0) * count($occurrences), 2);
+        } else {
+            $d['recurrence_frequency'] = null;
+            $d['recurrence_start'] = null;
+            $d['recurrence_end'] = null;
+            $d['cost_per_event'] = null;
         }
 
         return $d;
@@ -59,7 +74,7 @@ class EventController extends Controller
 
     public function store(Request $r)
     {
-        $r->validate($this->eventValidationRules());
+        $this->validateEventRequest($r);
         $d = $this->data($r);
         $ev = Policy::evaluate($d);
         $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
@@ -84,7 +99,7 @@ class EventController extends Controller
     {
         $event = $this->own($id, $r);
         abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
-        $r->validate($this->eventValidationRules());
+        $this->validateEventRequest($r);
 
         $data = $this->data($r);
         $evaluation = Policy::evaluate($data);
@@ -102,7 +117,11 @@ class EventController extends Controller
     {
         return [
             'title' => 'required',
-            'event_date' => 'required|date',
+            'event_date' => 'required_unless:is_recurring,1|nullable|date',
+            'is_recurring' => 'nullable|boolean',
+            'recurrence_frequency' => 'required_if:is_recurring,1|nullable|in:daily,weekly,biweekly,monthly',
+            'recurrence_start' => 'required_if:is_recurring,1|nullable|date',
+            'recurrence_end' => 'required_if:is_recurring,1|nullable|date|after_or_equal:recurrence_start',
             'objective' => 'required',
             'audience' => 'required',
             'outcome_measure' => 'required',
@@ -115,10 +134,30 @@ class EventController extends Controller
             'refreshment' => 'sometimes|in:drinks,snacks,lunch,lunch_dinner',
             'departments' => 'sometimes|integer|min:1',
             'total_cost' => 'sometimes|numeric|min:0',
+            'cost_per_event' => 'required_if:is_recurring,1|nullable|numeric|min:0',
             'cost_per_head' => 'nullable|numeric|min:0',
             'tier' => 'required',
             'justification' => 'nullable|required_if:trainer,external|string',
         ];
+    }
+
+    private function validateEventRequest(Request $request): void
+    {
+        $validator = Validator::make($request->all(), $this->eventValidationRules());
+        $validator->after(function ($validator) use ($request): void {
+            if (! $request->boolean('is_recurring')
+                || $validator->errors()->hasAny(['recurrence_start', 'recurrence_end'])) {
+                return;
+            }
+
+            if (! EventSchedule::isWithinMaximumRange(
+                $request->string('recurrence_start')->toString(),
+                $request->string('recurrence_end')->toString()
+            )) {
+                $validator->errors()->add('recurrence_end', 'Recurring events can span a maximum of three months.');
+            }
+        });
+        $validator->validate();
     }
 
     public function show($id)
@@ -186,6 +225,9 @@ class EventController extends Controller
         return view('events.show', [
             'e' => $e,
             'ev' => Policy::evaluate((array) $e),
+            'occurrenceDates' => $e->is_recurring
+                ? EventSchedule::occurrences($e->recurrence_start, $e->recurrence_end, $e->recurrence_frequency)
+                : [],
             'approvals' => $approvals,
             'currentRound' => $currentRound,
             'rejection' => $rejection,
@@ -198,15 +240,16 @@ class EventController extends Controller
 
     private function eventHasEnded(object $event): bool
     {
+        $finalEventDate = $event->is_recurring ? $event->recurrence_end : $event->event_date;
         if ($event->end_time) {
-            return Carbon::parse($event->event_date.' '.$event->end_time)->isPast();
+            return Carbon::parse($finalEventDate.' '.$event->end_time)->isPast();
         }
 
         if ($event->start_time) {
-            return Carbon::parse($event->event_date.' '.$event->start_time)->isPast();
+            return Carbon::parse($finalEventDate.' '.$event->start_time)->isPast();
         }
 
-        return Carbon::parse($event->event_date)->endOfDay()->isPast();
+        return Carbon::parse($finalEventDate)->endOfDay()->isPast();
     }
 
     public function downloadQuote($eventId, $quoteId)
@@ -314,11 +357,23 @@ class EventController extends Controller
 
     public function calendar()
     {
-        $ev = DB::table('events')->whereNotIn('status', ['Draft'])->orderBy('event_date')->orderBy('start_time')->get();
+        $events = DB::table('events')->whereNotIn('status', ['Draft'])->orderBy('event_date')->orderBy('start_time')->get();
+        $ev = collect();
+        foreach ($events as $event) {
+            $dates = $event->is_recurring
+                ? EventSchedule::occurrences($event->recurrence_start, $event->recurrence_end, $event->recurrence_frequency)
+                : [$event->event_date];
+            foreach ($dates ?: [$event->event_date] as $date) {
+                $occurrence = clone $event;
+                $occurrence->calendar_date = $date;
+                $ev->push($occurrence);
+            }
+        }
+        $ev = $ev->sortBy(fn ($event) => $event->calendar_date.' '.$event->start_time)->values();
         $clash = [];
         foreach ($ev as $i => $a) {
             foreach ($ev->slice($i + 1) as $b) {
-                if ($a->event_date == $b->event_date && $a->venue_name && $a->venue_name == $b->venue_name && ($a->start_time ?? '') < ($b->end_time ?? '24') && ($b->start_time ?? '') < ($a->end_time ?? '24')) {
+                if ($a->calendar_date == $b->calendar_date && $a->id != $b->id && $a->venue_name && $a->venue_name == $b->venue_name && ($a->start_time ?? '') < ($b->end_time ?? '24') && ($b->start_time ?? '') < ($a->end_time ?? '24')) {
                     $clash[] = "{$a->title} and {$b->title} overlap at {$a->venue_name}. The first-approved event keeps the slot; L&D will tell the later owner.";
                 }
             }

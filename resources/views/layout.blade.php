@@ -30,4 +30,4 @@
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>
 <span>Sign out</span></button></form>
 </nav>@endauth
-<script src="/js/app.js?v=20261219-2"></script></body></html>
+<script src="/js/app.js?v=20261219-4"></script></body></html>
