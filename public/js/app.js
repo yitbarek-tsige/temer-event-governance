@@ -45,10 +45,10 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
  const show=()=>{steps.forEach((e,i)=>e.classList.toggle('on',i===s));document.getElementById('bk').style.display=s?'':'none';const n=document.getElementById('nx');n.textContent=s<2?'Next':f.dataset.submitLabel;n.type=s<2?'button':'submit'};
  document.getElementById('nx').onclick=e=>{if(s<2){e.preventDefault();s++;show()}};document.getElementById('bk').onclick=()=>{s--;show()};
  f.addEventListener('submit',()=>{try{localStorage.removeItem(key)}catch{}});
- const prev=async()=>{if(!f.event_date.value)return;const r=await fetch('/events/preview',{method:'POST',headers:{'X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content,Accept:'application/json'},body:new FormData(f)});if(!r.ok)return;const p=await r.json();
+ const prev=async()=>{const r=await fetch('/events/preview',{method:'POST',headers:{'X-CSRF-TOKEN':document.querySelector('meta[name=csrf-token]').content,Accept:'application/json'},body:new FormData(f)});if(!r.ok)return;const p=await r.json();
   const e=t=>{const d=document.createElement('div');d.textContent=t;return d.innerHTML};
-  const approvalPath=p.level===1?'L&D approves; CCSO is informed.':'L&D and Department Head are consulted; CCSO approves.';
-  document.getElementById('prev').innerHTML=`<div class=ok>Approval path: <span class="lvl l${p.level}">Level ${p.level}</span><div class=muted>${e(approvalPath)} ${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
+  const approvalPath=p.level===1?'L&D approves.':'L&D and Department Head are consulted; CCSO approves.';
+  document.getElementById('package-preview').innerHTML=`<div class=ok>Approval path: <span class="lvl l${p.level}">Level ${p.level}</span><div class=muted>${e(approvalPath)} ${e(p.why.join('; '))}</div></div>`+p.issues.map(i=>`<div class=warn>${e(i)}</div>`).join('')+(p.quotes?`<div class=warn>Upload ${p.quotes} written quote(s) before submitting.</div>`:'')};
  f.addEventListener('change',()=>{syncConditionalFields();save();prev()});syncConditionalFields();show();prev()}
 (async function initCapacitorShell(){
  const cap=window.Capacitor;

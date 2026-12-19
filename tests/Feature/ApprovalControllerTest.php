@@ -189,4 +189,82 @@ class ApprovalControllerTest extends TestCase
 
         $this->assertDatabaseHas('approvals', ['id' => $approvalId, 'status' => 'Approved', 'note' => null]);
     }
+
+    public function test_consultations_and_approval_can_be_completed_from_event_details(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Pending']);
+        $consultationIds = [];
+        foreach (['ld_manager', 'dept_head'] as $role) {
+            $consultationIds[$role] = DB::table('approvals')->insertGetId([
+                'event_id' => $eventId,
+                'round' => 1,
+                'seq' => 1,
+                'role' => $role,
+                'kind' => 'consult',
+                'status' => 'Pending',
+            ]);
+        }
+        $approvalId = DB::table('approvals')->insertGetId([
+            'event_id' => $eventId,
+            'round' => 1,
+            'seq' => 2,
+            'role' => 'csco',
+            'kind' => 'approve',
+            'status' => 'Pending',
+        ]);
+        $ldManager = User::where('email', 'ld@temer.et')->firstOrFail();
+        $departmentHead = User::where('email', 'head@temer.et')->firstOrFail();
+        $ccso = User::where('email', 'csco@temer.et')->firstOrFail();
+
+        $this->actingAs($ldManager)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('action="/approvals/'.$consultationIds['ld_manager'].'/respond"', false)
+            ->assertSee('Send comment');
+        $this->actingAs($ldManager)->from("/events/{$eventId}")->post("/approvals/{$consultationIds['ld_manager']}/respond", [
+            'comment' => 'L&D has reviewed this event.',
+        ])->assertRedirect("/events/{$eventId}");
+
+        $this->actingAs($departmentHead)->from("/events/{$eventId}")->post("/approvals/{$consultationIds['dept_head']}/respond", [
+            'comment' => 'Department review complete.',
+        ])->assertRedirect("/events/{$eventId}");
+
+        $this->actingAs($ccso)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('action="/approvals/'.$approvalId.'"', false)
+            ->assertSee('Approve')
+            ->assertSee('Reject');
+        $this->actingAs($ccso)->from("/events/{$eventId}")->post("/approvals/{$approvalId}", ['approve' => '1'])
+            ->assertRedirect("/events/{$eventId}");
+
+        $this->assertDatabaseHas('events', ['id' => $eventId, 'status' => 'Approved']);
+        $this->assertDatabaseHas('approvals', [
+            'id' => $approvalId,
+            'status' => 'Approved',
+            'decided_by' => $ccso->id,
+        ]);
+    }
+
+    public function test_approval_activity_timestamps_are_displayed_in_addis_ababa_time(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        $decider = User::where('email', 'ld@temer.et')->firstOrFail();
+        DB::table('approvals')->insert([
+            'event_id' => $eventId,
+            'round' => 1,
+            'seq' => 1,
+            'role' => 'ld_manager',
+            'kind' => 'approve',
+            'status' => 'Approved',
+            'decided_by' => $decider->id,
+            'decided_at' => '2026-03-10 06:30:00',
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('2026-03-10 09:30 EAT');
+    }
 }

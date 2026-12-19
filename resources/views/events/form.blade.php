@@ -56,18 +56,18 @@
     </select></label>
     <label class="chk" id="fasting-option-field" hidden><input type="checkbox" name="fasting_option" @checked(old('fasting_option', session()->hasOldInput() ? false : ($event->fasting_option ?? false)))> Fasting option</label>
     <label>Add-ons (PA, LED screen, photographer, banners, certificates)<input name="addons" value="{{ old('addons', $event->addons ?? '') }}"></label>
+    <div id="package-preview" aria-live="polite"></div>
 </div>
 <div class="fs">
     <h3>3. Scope and cost</h3>
     <label>Estimated cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $event->total_cost ?? 0) }}" min="0"></label>
     <label>Cost per head (ETB)<input type="number" name="cost_per_head" value="{{ old('cost_per_head', $event->cost_per_head ?? '') }}" min="0" step="0.01"></label>
     <label>Departments involved<input type="number" name="departments" value="{{ old('departments', $event->departments ?? 1) }}" min="1"></label>
-    @foreach(['company_wide' => 'Company-wide audience', 'senior_guests' => 'External guests or speakers', 'media_gov_guests' => 'Media or government guests', 'overnight' => 'Overnight travel'] as $key => $label)
+    @foreach(['senior_guests' => 'External guests or speakers', 'media_gov_guests' => 'Media or government guests'] as $key => $label)
     <label class="chk"><input type="checkbox" name="{{ $key }}" @checked(old($key, session()->hasOldInput() ? false : ($event->$key ?? false)))> {{ $label }}</label>
     @endforeach
     <label id="justification-field" hidden>Justification for external provider<textarea name="justification" rows="3">{{ old('justification', $event->justification ?? '') }}</textarea></label>
 </div>
-<div id="prev"></div>
 <div class="row"><button type="button" class="alt" id="bk">Back</button><button type="button" id="nx">Next</button></div>
 </form>
 @if($event)<a class="back-link" href="{{ route('events.show', ['id' => $event->id]) }}">Cancel and view event</a>@endif

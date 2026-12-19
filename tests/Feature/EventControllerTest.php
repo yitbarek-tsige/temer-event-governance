@@ -112,6 +112,26 @@ class EventControllerTest extends TestCase
             ->assertDontSee('No quote required for this event');
     }
 
+    public function test_refreshment_approval_preview_is_part_of_package_step_and_scope_excludes_company_wide_and_overnight(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->get('/events/new')->assertOk();
+        $content = $response->getContent();
+        $packageStep = strpos($content, '<h3>2. Package</h3>');
+        $preview = strpos($content, 'id="package-preview"');
+        $scopeStep = strpos($content, '<h3>3. Scope and cost</h3>');
+
+        $this->assertNotFalse($packageStep);
+        $this->assertNotFalse($preview);
+        $this->assertNotFalse($scopeStep);
+        $this->assertGreaterThan($packageStep, $preview);
+        $this->assertLessThan($scopeStep, $preview);
+        $response->assertDontSee('Company-wide audience')
+            ->assertDontSee('Overnight travel');
+    }
+
     public function test_draft_owner_can_edit_and_update_event_brief(): void
     {
         $this->seed(DatabaseSeeder::class);

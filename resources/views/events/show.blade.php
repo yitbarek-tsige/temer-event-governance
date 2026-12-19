@@ -99,9 +99,17 @@
             <div class="approval-step-details">
                 <span class="approval-person">{{ $a->assignee_name }}</span>
                 @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Responded by {{ $a->decider_name }}</span>@endif
-                @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+                @if($a->decided_at_display)<span>{{ $a->decided_at_display }}</span>@endif
             </div>
             @if($a->note)<div class="approval-step-note">Comment: {{ $a->note }}</div>@endif
+            @if($a->can_respond)
+            <div class="approval-decision">
+                <form method="post" action="/approvals/{{ $a->id }}/respond">@csrf
+                    <label>Comment<textarea name="comment" maxlength="2000" required>{{ old('comment') }}</textarea></label>
+                    <button>Send comment</button>
+                </form>
+            </div>
+            @endif
         </div>
         @empty<p class="muted">No consultations required.</p>@endforelse
 
@@ -115,9 +123,20 @@
             <div class="approval-step-details">
                 <span class="approval-person">{{ $a->assignee_name }}</span>
                 @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Actioned by {{ $a->decider_name }}</span>@endif
-                @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+                @if($a->decided_at_display)<span>{{ $a->decided_at_display }}</span>@endif
             </div>
             @if($a->note)<div class="approval-step-note">Decision note: {{ $a->note }}</div>@endif
+            @if($a->can_decide)
+            <div class="approval-decision">
+                <form method="post" action="/approvals/{{ $a->id }}">@csrf
+                    <label>Decision note (required to reject)<textarea name="note" maxlength="2000">{{ old('note') }}</textarea></label>
+                    <div class="row">
+                        <button name="approve" value="1">Approve</button>
+                        <button class="bad" name="approve" value="0">Reject</button>
+                    </div>
+                </form>
+            </div>
+            @endif
         </div>
         @empty<p class="muted">No approval steps created yet.</p>@endforelse
     </div>

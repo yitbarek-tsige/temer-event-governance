@@ -146,9 +146,29 @@ class EventController extends Controller
                 $roleOwners[$role] ??= $user->name;
             }
         }
-        $approvals->each(function ($approval) use ($roleLabels, $roleOwners) {
+        $user = auth()->user();
+        $hasPendingConsultations = $approvals->contains(fn ($approval) => $approval->round == $currentRound
+            && $approval->kind === 'consult'
+            && $approval->status === 'Pending');
+        $approvals->each(function ($approval) use ($roleLabels, $roleOwners, $user, $e, $currentRound, $hasPendingConsultations) {
             $approval->role_label = $roleLabels[$approval->role] ?? $approval->role;
             $approval->assignee_name = $roleOwners[$approval->role] ?? 'Unassigned';
+            $approval->decided_at_display = $approval->decided_at
+                ? Carbon::parse($approval->decided_at, 'UTC')->timezone('Africa/Addis_Ababa')->format('Y-m-d H:i').' EAT'
+                : null;
+            $approval->can_respond = $e->status === 'Pending'
+                && $approval->round == $currentRound
+                && $approval->kind === 'consult'
+                && $approval->status === 'Pending'
+                && $e->owner_id != $user->id
+                && $user->hasAny([$approval->role]);
+            $approval->can_decide = $e->status === 'Pending'
+                && $approval->round == $currentRound
+                && $approval->kind === 'approve'
+                && $approval->status === 'Pending'
+                && ! $hasPendingConsultations
+                && $e->owner_id != $user->id
+                && $user->hasAny([$approval->role]);
         });
         $rejection = DB::table('approvals as a')
             ->leftJoin('users as u', 'u.id', '=', 'a.decided_by')
