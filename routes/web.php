@@ -18,6 +18,8 @@ Route::middleware('auth')->group(function () {
     Route::get('/events/new', [EventController::class, 'create']);
     Route::post('/events/preview', [EventController::class, 'preview']);
     Route::post('/events', [EventController::class, 'store']);
+    Route::get('/events/{id}/edit', [EventController::class, 'edit'])->name('events.edit');
+    Route::put('/events/{id}', [EventController::class, 'update'])->name('events.update');
     Route::get('/events/{id}', [EventController::class, 'show'])->name('events.show');
     Route::get('/events/{eventId}/quotes/{quoteId}/download', [EventController::class, 'downloadQuote'])->name('events.quotes.download');
     Route::delete('/events/{eventId}/quotes/{quoteId}', [EventController::class, 'deleteQuote'])->name('events.quotes.destroy');

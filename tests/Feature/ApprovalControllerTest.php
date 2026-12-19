@@ -103,12 +103,12 @@ class ApprovalControllerTest extends TestCase
 
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
-            ->assertSee('Informed')
-            ->assertSee('L&D (Central Calendar)', false)
             ->assertSee('Consulted')
             ->assertSee('L&D input received.')
             ->assertSee('Department input received.')
             ->assertSee('Approver')
+            ->assertDontSee('<h3>Informed</h3>', false)
+            ->assertDontSee('L&D (Central Calendar)', false)
             ->assertDontSee('SLA')
             ->assertDontSee('Notify');
     }

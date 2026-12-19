@@ -42,7 +42,8 @@ class QuoteControllerTest extends TestCase
             ->assertOk()
             ->assertSee('No-file provider')
             ->assertSee('File provider')
-            ->assertSee('Quotes: 2 of 3 needed')
+            ->assertSee('<b>Quote</b>', false)
+            ->assertDontSee('of 3 needed')
             ->assertSee(route('events.quotes.download', [$eventId, $quote->id]));
 
         $this->actingAs($viewer)->get(route('events.quotes.download', [$eventId, $quote->id]))
@@ -66,7 +67,7 @@ class QuoteControllerTest extends TestCase
 
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
-            ->assertDontSee('Quotes: 0 of 0 needed')
+            ->assertDontSee('<b>Quote</b>', false)
             ->assertDontSee('No quote required for this event')
             ->assertDontSee('Quote file (optional)')
             ->assertDontSee('Add quote')

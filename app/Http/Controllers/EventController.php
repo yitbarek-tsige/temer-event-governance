@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\User;
 use App\Notifications\LevelOneEventSubmitted;
 use App\Services\Policy;
+use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
@@ -61,7 +62,48 @@ class EventController extends Controller
 
     public function store(Request $r)
     {
-        $r->validate([
+        $r->validate($this->eventValidationRules());
+        $d = $this->data($r);
+        $ev = Policy::evaluate($d);
+        $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
+
+        $message = "Saved as Level {$ev['level']}.";
+        $message .= $ev['quotes'] > 0
+            ? ' Add required quotes, then submit for approval.'
+            : ' Your brief is ready to submit for approval.';
+
+        return redirect("/events/$id")->with('ok', $message);
+    }
+
+    public function edit(Request $r, int $id)
+    {
+        $event = $this->own($id, $r);
+        abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
+
+        return view('events.form', ['event' => $event]);
+    }
+
+    public function update(Request $r, int $id)
+    {
+        $event = $this->own($id, $r);
+        abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
+        $r->validate($this->eventValidationRules());
+
+        $data = $this->data($r);
+        $evaluation = Policy::evaluate($data);
+        DB::table('events')->where('id', $id)->update($data + [
+            'level' => $evaluation['level'],
+            'off_hours' => $evaluation['off_hours'],
+            'updated_at' => now(),
+        ]);
+
+        return redirect()->route('events.show', ['id' => $id])
+            ->with('ok', "Brief updated as Level {$evaluation['level']}. It is ready to submit for approval.");
+    }
+
+    private function eventValidationRules(): array
+    {
+        return [
             'title' => 'required',
             'event_date' => 'required|date',
             'objective' => 'required',
@@ -79,17 +121,7 @@ class EventController extends Controller
             'cost_per_head' => 'nullable|numeric|min:0',
             'tier' => 'required',
             'justification' => 'nullable|required_if:trainer,external|string',
-        ]);
-        $d = $this->data($r);
-        $ev = Policy::evaluate($d);
-        $id = DB::table('events')->insertGetId($d + ['owner_id' => $r->user()->id, 'level' => $ev['level'], 'off_hours' => $ev['off_hours'], 'created_at' => now(), 'updated_at' => now()]);
-
-        $message = "Saved as Level {$ev['level']}.";
-        $message .= $ev['quotes'] > 0
-            ? ' Add required quotes, then submit for approval.'
-            : ' Your brief is ready to submit for approval.';
-
-        return redirect("/events/$id")->with('ok', $message);
+        ];
     }
 
     public function show($id)
@@ -131,7 +163,8 @@ class EventController extends Controller
             ->first();
         $report = DB::table('reports')->where('event_id', $id)->first();
         $isOwner = $e->owner_id == auth()->id();
-        $reportEditing = $isOwner && request()->boolean('edit_report') && $report;
+        $reportAvailable = in_array($e->status, ['Approved', 'Completed'], true) && $this->eventHasEnded($e);
+        $reportEditing = $reportAvailable && $isOwner && request()->boolean('edit_report') && $report;
 
         return view('events.show', [
             'e' => $e,
@@ -141,8 +174,22 @@ class EventController extends Controller
             'rejection' => $rejection,
             'quotes' => DB::table('quotes')->where('event_id', $id)->get(),
             'report' => $report,
+            'reportAvailable' => $reportAvailable,
             'reportEditing' => $reportEditing,
         ]);
+    }
+
+    private function eventHasEnded(object $event): bool
+    {
+        if ($event->end_time) {
+            return Carbon::parse($event->event_date.' '.$event->end_time)->isPast();
+        }
+
+        if ($event->start_time) {
+            return Carbon::parse($event->event_date.' '.$event->start_time)->isPast();
+        }
+
+        return Carbon::parse($event->event_date)->endOfDay()->isPast();
     }
 
     public function downloadQuote($eventId, $quoteId)
@@ -231,7 +278,11 @@ class EventController extends Controller
                 }
                 break;
             case 'report': $this->own($id, $r);
-                abort_unless(in_array($e->status, ['Approved', 'Completed'], true), 403, 'Reports can only be saved for approved events.');
+                abort_unless(
+                    in_array($e->status, ['Approved', 'Completed'], true) && $this->eventHasEnded($e),
+                    403,
+                    'Reports can only be saved after approved events have ended.'
+                );
                 $data = $r->validate([
                     'attendance' => 'required|integer|min:0',
                     'no_shows' => 'required|integer|min:0',

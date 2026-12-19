@@ -1,8 +1,11 @@
 @extends('layout')
 @php($u = auth()->user())
 @php($isOwner = $e->owner_id == $u->id)
-@php($canEditReport = $isOwner && in_array($e->status, ['Approved', 'Completed']))
+@php($canEditReport = $isOwner && $reportAvailable)
 @section('c')
+<a class="back-link" href="/events" aria-label="Back to events">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
+</a>
 <h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2>
 <div class="muted">{{ $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
 @foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach
@@ -11,59 +14,119 @@
 <div class="warn"><b>Rejected by {{ $rejection->decider_name ?? 'approver' }}:</b> {{ $rejection->note }}</div>
 @endif
 
-<div class="card">
-    <b>Approval activity</b>
-    <h3>Informed</h3>
-    <div class="approval-step approval-step--responded">
-        <div class="approval-step-header"><b>L&D (Central Calendar)</b><span class="approval-status approval-status--responded">Informed</span></div>
-        <div class="approval-step-details"><span>Submitted events appear on the Central Calendar.</span></div>
-    </div>
-    @foreach($approvals->where('kind', 'inform') as $a)
-    <div class="approval-step approval-step--responded">
-        <div class="approval-step-header">
-            <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
-            <span class="approval-status approval-status--responded">Informed</span>
-        </div>
-        <div class="approval-step-details"><span>{{ $a->why }}</span></div>
-    </div>
-    @endforeach
-    <h3>Consulted</h3>
-    @forelse($approvals->where('kind', 'consult') as $a)
-    <div class="approval-step approval-step--{{ strtolower($a->status) }}">
-        <div class="approval-step-header">
-            <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
-            <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
-        </div>
-        <div class="approval-step-details">
-            <span class="approval-person">{{ $a->assignee_name }}</span>
-            @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Responded by {{ $a->decider_name }}</span>@endif
-            @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
-        </div>
-        @if($a->note)<div class="approval-step-note">Comment: {{ $a->note }}</div>@endif
-    </div>
-    @empty<p class="muted">No consultations required.</p>@endforelse
-
-    <h3>Approver</h3>
-    @forelse($approvals->where('kind', 'approve') as $a)
-    <div class="approval-step approval-step--{{ strtolower($a->status) }}">
-        <div class="approval-step-header">
-            <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
-            <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
-        </div>
-        <div class="approval-step-details">
-            <span class="approval-person">{{ $a->assignee_name }}</span>
-            @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Actioned by {{ $a->decider_name }}</span>@endif
-            @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
-        </div>
-        @if($a->note)<div class="approval-step-note">Decision note: {{ $a->note }}</div>@endif
-    </div>
-    @empty<p class="muted">No approval steps created yet.</p>@endforelse
-
+<div class="event-tabs" role="tablist" aria-label="Event information">
+    @if($approvals->isNotEmpty())
+    <button type="button" role="tab" id="event-activity-tab" aria-controls="event-activity" aria-selected="true" data-event-tab="event-activity">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Approval activity</span>
+    </button>
+    @endif
+    <button type="button" role="tab" id="event-details-tab" aria-controls="event-details" aria-selected="{{ $approvals->isEmpty() ? 'true' : 'false' }}" @if($approvals->isNotEmpty()) tabindex="-1" @endif data-event-tab="event-details">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5m-9 4h5m-5 4h5"/></svg><span>Details</span>
+    </button>
 </div>
+<section id="event-details" class="event-tab-panel" role="tabpanel" aria-labelledby="event-details-tab" @if($approvals->isNotEmpty()) hidden @endif>
+    <div class="card">
+        <b>Event details</b>
+        <div class="report-details">
+            <div><b>Objective</b><p>{{ $e->objective ?: 'Not specified' }}</p></div>
+            <div><b>Audience</b><p>{{ $e->audience ?: 'Not specified' }}</p></div>
+            <div><b>Budget holder</b><p>{{ $e->budget_holder ?: 'Not specified' }}</p></div>
+            <div><b>Event type</b><p>{{ match($e->event_type) {
+                'learning' => 'Learning',
+                'culture' => 'Culture & Recognition',
+                'external' => 'External',
+                'business' => 'Business',
+                default => ucfirst($e->event_type),
+            } }}</p></div>
+            @if($e->business_case)<div><b>Business case</b><p>{{ $e->business_case }}</p></div>@endif
+            <div><b>Schedule</b><p>{{ $e->event_date }} · {{ match($e->duration) {
+                '1h' => '1 hour',
+                '2h' => '2 hours',
+                'half' => 'Half day',
+                'full' => 'Full day',
+                default => $e->duration,
+            } }} · {{ $e->start_time ? \Carbon\Carbon::parse($e->start_time)->format('g:i A') : 'Start time not set' }}@if($e->end_time)–{{ \Carbon\Carbon::parse($e->end_time)->format('g:i A') }}@endif</p></div>
+            <div><b>Venue</b><p>{{ $e->venue === 'external' ? 'External' : 'Internal' }}{{ $e->venue_name ? ' · '.$e->venue_name : '' }}</p></div>
+            <div><b>Provider</b><p>{{ $e->trainer === 'external' ? 'External provider' : 'Internal provider' }}</p></div>
+            <div><b>Participant tier</b><p>{{ $e->tier }}</p></div>
+            <div><b>Refreshments</b><p>{{ match($e->refreshment) {
+                'drinks' => 'Water, tea, coffee',
+                'snacks' => 'Water, tea, coffee + snack',
+                'lunch' => 'Water, tea, coffee + snack + lunch',
+                'lunch_dinner' => 'Water, tea, coffee + snack + lunch + dinner',
+                default => ucfirst((string) $e->refreshment),
+            } }}</p></div>
+            <div><b>Departments involved</b><p>{{ $e->departments }}</p></div>
+            <div><b>Add-ons</b><p>{{ $e->addons ?: 'None specified' }}</p></div>
+            <div><b>Estimated cost</b><p>{{ number_format($e->total_cost, 2) }} ETB</p></div>
+            <div><b>Cost per head</b><p>{{ $e->cost_per_head !== null ? number_format($e->cost_per_head, 2).' ETB' : 'Not provided' }}</p></div>
+            <div><b>Outcome measure</b><p>{{ $e->outcome_measure ?: 'Not specified' }}</p></div>
+            <div><b>Additional requirements</b><p>{{ implode(' · ', array_filter([
+                $e->company_wide ? 'Company-wide audience' : null,
+                $e->senior_guests ? 'External guests or speakers' : null,
+                $e->media_gov_guests ? 'Media or government guests' : null,
+                $e->overnight ? 'Overnight travel' : null,
+                $e->off_hours ? 'Outside working hours' : null,
+                $e->fasting_option ? 'Fasting option' : null,
+            ])) ?: 'None specified' }}</p></div>
+            @if($e->justification)<div><b>Provider justification</b><p>{{ $e->justification }}</p></div>@endif
+        </div>
+    </div>
+</section>
+@if($approvals->isNotEmpty())
+<section id="event-activity" class="event-tab-panel" role="tabpanel" aria-labelledby="event-activity-tab">
+    <div class="card">
+        <b>Approval activity</b>
+        @if($approvals->where('kind', 'inform')->isNotEmpty())
+        <h3>Informed</h3>
+        @foreach($approvals->where('kind', 'inform') as $a)
+        <div class="approval-step approval-step--responded">
+            <div class="approval-step-header">
+                <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
+                <span class="approval-status approval-status--responded">Informed</span>
+            </div>
+            <div class="approval-step-details"><span>{{ $a->why }}</span></div>
+        </div>
+        @endforeach
+        @endif
+        <h3>Consulted</h3>
+        @forelse($approvals->where('kind', 'consult') as $a)
+        <div class="approval-step approval-step--{{ strtolower($a->status) }}">
+            <div class="approval-step-header">
+                <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
+                <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
+            </div>
+            <div class="approval-step-details">
+                <span class="approval-person">{{ $a->assignee_name }}</span>
+                @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Responded by {{ $a->decider_name }}</span>@endif
+                @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+            </div>
+            @if($a->note)<div class="approval-step-note">Comment: {{ $a->note }}</div>@endif
+        </div>
+        @empty<p class="muted">No consultations required.</p>@endforelse
+
+        <h3>Approver</h3>
+        @forelse($approvals->where('kind', 'approve') as $a)
+        <div class="approval-step approval-step--{{ strtolower($a->status) }}">
+            <div class="approval-step-header">
+                <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
+                <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
+            </div>
+            <div class="approval-step-details">
+                <span class="approval-person">{{ $a->assignee_name }}</span>
+                @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Actioned by {{ $a->decider_name }}</span>@endif
+                @if($a->decided_at)<span>{{ \Carbon\Carbon::parse($a->decided_at)->format('Y-m-d H:i') }}</span>@endif
+            </div>
+            @if($a->note)<div class="approval-step-note">Decision note: {{ $a->note }}</div>@endif
+        </div>
+        @empty<p class="muted">No approval steps created yet.</p>@endforelse
+    </div>
+</section>
+@endif
 
 @if($ev['quotes'] > 0)
 <div class="card">
-    <b>Quotes: {{ count($quotes) }} of {{ $ev['quotes'] }} needed</b>
+    <b>Quote</b>
     @forelse($quotes as $q)
     <div class="row">
         <span>{{ $q->vendor }}: {{ number_format($q->amount) }} ETB</span>
@@ -88,12 +151,16 @@
 
 @if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
 <div class="card">
+    @if($e->status === 'Draft')
+    <a class="button-link" href="{{ route('events.edit', ['id' => $e->id]) }}">Edit draft</a>
+    @endif
     <form method="post" action="/events/{{ $e->id }}/submit">@csrf
         <button>Submit for approval</button>
     </form>
 </div>
 @endif
 
+@if($reportAvailable)
 <div class="card">
     <b>Post-event report</b>
     @if($report)
@@ -131,4 +198,5 @@
     </form>
     @endif
 </div>
+@endif
 @endsection

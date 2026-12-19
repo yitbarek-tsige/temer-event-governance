@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use Carbon\Carbon;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -16,7 +17,17 @@ class ReportsControllerTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Approved',
+            'event_date' => now()->subDay()->toDateString(),
+            'end_time' => '12:00:00',
+        ]);
         $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Post-event report')
+            ->assertSee('Save report');
 
         $this->actingAs($owner)->post("/events/{$eventId}/report", [
             'attendance' => 20,
@@ -55,6 +66,60 @@ class ReportsControllerTest extends TestCase
             ->assertSee('Participants found it useful.')
             ->assertDontSee('Update report')
             ->assertDontSee('name="actual_cost"', false);
+    }
+
+    public function test_report_is_hidden_and_cannot_be_saved_before_event_approval(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Pending',
+            'event_date' => now()->subDay()->toDateString(),
+            'end_time' => '12:00:00',
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertDontSee('Post-event report')
+            ->assertDontSee('name="attendance"', false);
+
+        $this->actingAs($owner)->post("/events/{$eventId}/report", [
+            'attendance' => 20,
+            'no_shows' => 2,
+            'actual_cost' => 25000,
+            'outcome_measure' => 'Attendance',
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('reports', ['event_id' => $eventId]);
+    }
+
+    public function test_report_is_hidden_until_approved_event_end_time_passes(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        $this->travelTo(Carbon::parse('2030-01-15 10:00:00'));
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Approved',
+            'event_date' => '2030-01-15',
+            'start_time' => '09:00:00',
+            'end_time' => '11:00:00',
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertDontSee('Post-event report')
+            ->assertDontSee('name="attendance"', false);
+
+        $this->actingAs($owner)->post("/events/{$eventId}/report", [
+            'attendance' => 20,
+            'no_shows' => 2,
+            'actual_cost' => 25000,
+            'outcome_measure' => 'Attendance',
+        ])->assertForbidden();
+
+        $this->assertDatabaseMissing('reports', ['event_id' => $eventId]);
     }
 
     public function test_reports_page_lists_completed_events_for_allowed_roles(): void

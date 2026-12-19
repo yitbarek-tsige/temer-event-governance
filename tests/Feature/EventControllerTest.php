@@ -112,6 +112,99 @@ class EventControllerTest extends TestCase
             ->assertDontSee('No quote required for this event');
     }
 
+    public function test_draft_owner_can_edit_and_update_event_brief(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Draft',
+            'budget_holder' => 'Operations',
+        ]);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($user)->get("/events/{$eventId}/edit")
+            ->assertOk()
+            ->assertSee('Edit Event Brief')
+            ->assertSee('value="Customer Service Basics"', false)
+            ->assertSee('value="Operations"', false);
+
+        $this->actingAs($user)->put("/events/{$eventId}", $this->eventData([
+            'title' => 'Updated team learning session',
+            'objective' => 'Build advanced shared skills',
+        ]))->assertRedirect("/events/{$eventId}");
+
+        $this->assertDatabaseHas('events', [
+            'id' => $eventId,
+            'title' => 'Updated team learning session',
+            'objective' => 'Build advanced shared skills',
+            'status' => 'Draft',
+        ]);
+    }
+
+    public function test_only_the_owner_can_edit_a_draft_and_submitted_events_cannot_be_edited(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+        $otherUser = User::where('email', 'head@temer.et')->firstOrFail();
+
+        $this->actingAs($otherUser)->get("/events/{$eventId}/edit")->assertForbidden();
+        $this->actingAs($otherUser)->put("/events/{$eventId}", $this->eventData())->assertForbidden();
+
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Pending']);
+        $this->actingAs($owner)->get("/events/{$eventId}/edit")->assertForbidden();
+        $this->actingAs($owner)->put("/events/{$eventId}", $this->eventData())->assertForbidden();
+    }
+
+    public function test_draft_event_hides_approval_activity_until_submission(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($user)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Edit draft')
+            ->assertSee('Submit for approval')
+            ->assertDontSee('Approval activity')
+            ->assertDontSee('Consulted')
+            ->assertDontSee('Approver');
+
+        $this->actingAs($user)->post("/events/{$eventId}/submit")->assertRedirect();
+        $this->actingAs($user)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Approval activity')
+            ->assertSee('id="event-activity-tab" aria-controls="event-activity" aria-selected="true"', false)
+            ->assertSee('Approver');
+    }
+
+    public function test_approver_can_open_the_event_details_tab_with_the_complete_brief(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Pending',
+            'objective' => 'Improve cross-team coordination.',
+            'audience' => 'All branch managers',
+            'budget_holder' => 'Operations',
+            'event_type' => 'business',
+        ]);
+        $approver = User::where('email', 'ld@temer.et')->firstOrFail();
+
+        $this->actingAs($approver)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Details')
+            ->assertSee('Objective')
+            ->assertSee('Improve cross-team coordination.')
+            ->assertSee('Audience')
+            ->assertSee('All branch managers')
+            ->assertSee('Budget holder')
+            ->assertSee('Operations')
+            ->assertSee('Business');
+    }
+
     public function test_event_with_quote_requirement_mentions_quotes_in_save_message(): void
     {
         $this->seed(DatabaseSeeder::class);
@@ -135,11 +228,30 @@ class EventControllerTest extends TestCase
         $response = $this->actingAs($user)->get('/events/new')->assertOk();
 
         $response->assertDontSee('<option value="none"', false)
-            ->assertSee('<option value="drinks" selected>Water, tea, coffee</option>', false)
-            ->assertSee('<option value="snacks">Water, tea, coffee + snack</option>', false)
-            ->assertSee('<option value="lunch">Water, tea, coffee + snack + lunch</option>', false)
-            ->assertSee('<option value="lunch_dinner">Water, tea, coffee + snack + lunch + dinner</option>', false)
+            ->assertSee('value="drinks"', false)
+            ->assertSee('value="snacks"', false)
+            ->assertSee('value="lunch"', false)
+            ->assertSee('value="lunch_dinner"', false)
+            ->assertSee('Water, tea, coffee + snack')
+            ->assertSee('Water, tea, coffee + snack + lunch')
+            ->assertSee('Water, tea, coffee + snack + lunch + dinner')
             ->assertSee('Fasting option');
+    }
+
+    public function test_calendar_displays_event_times_in_twelve_hour_format(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'event_date' => '2026-12-20',
+            'start_time' => '09:00:00',
+            'end_time' => '17:30:00',
+        ]);
+        $calendarUser = User::where('email', 'head@temer.et')->firstOrFail();
+
+        $this->actingAs($calendarUser)->get('/calendar')
+            ->assertOk()
+            ->assertSee('9:00 AM–5:30 PM');
     }
 
     public function test_event_submission_has_no_lead_time_exception_or_ceo_step(): void

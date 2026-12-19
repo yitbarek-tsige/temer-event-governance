@@ -169,6 +169,51 @@ nav button {
 h2 {
     margin: 8px 0 12px;
 }
+.back-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    margin: 0 0 8px;
+}
+.back-link svg {
+    width: 22px;
+    height: 22px;
+}
+.event-tabs {
+    display: flex;
+    gap: 18px;
+    margin: 14px 0 12px;
+    border-bottom: 1px solid var(--line);
+}
+.event-tabs button {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    width: auto;
+    min-width: 0;
+    margin: 0;
+    padding: 10px 4px;
+    border: 0;
+    border-bottom: 3px solid transparent;
+    border-radius: 0;
+    background: transparent;
+    color: var(--muted);
+    box-shadow: none;
+}
+.event-tabs button[aria-selected="true"] {
+    border-bottom-color: var(--pine-deep);
+    background: transparent;
+    color: var(--pine-text);
+}
+.event-tabs button svg {
+    width: 18px;
+    height: 18px;
+    flex: 0 0 auto;
+}
 .card {
     background: var(--card-raised);
     border: 1px solid var(--line);

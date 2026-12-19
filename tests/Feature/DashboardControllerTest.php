@@ -52,6 +52,17 @@ class DashboardControllerTest extends TestCase
             ->assertDontSee('Private draft brief');
     }
 
+    public function test_dashboard_does_not_show_the_budget_vs_actual_graph(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($user)->get('/')
+            ->assertOk()
+            ->assertDontSee('Budget vs actual')
+            ->assertDontSee('data-labels=\'["Budget","Actual"]\'', false);
+    }
+
     private function createEvent(int $ownerId, string $title, string $status): void
     {
         DB::table('events')->insert([
