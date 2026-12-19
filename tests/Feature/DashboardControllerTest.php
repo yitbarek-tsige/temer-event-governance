@@ -63,6 +63,39 @@ class DashboardControllerTest extends TestCase
             ->assertDontSee('data-labels=\'["Budget","Actual"]\'', false);
     }
 
+    public function test_employee_dashboard_keeps_event_lists_and_hides_approval_summary_and_graphs(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Approved',
+            'event_date' => now()->addDays(10)->toDateString(),
+        ]);
+        $employee = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($employee)->get('/')
+            ->assertOk()
+            ->assertSee('dashboard-summary--employee', false)
+            ->assertSee('Upcoming events (next 60 days)')
+            ->assertSee('Customer Service Basics')
+            ->assertSee('Your events')
+            ->assertDontSee('waiting for your input or decision')
+            ->assertDontSee('Events by level')
+            ->assertDontSee('Events by status');
+    }
+
+    public function test_approver_dashboard_retains_the_approval_summary_and_graphs(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $approver = User::where('email', 'head@temer.et')->firstOrFail();
+
+        $this->actingAs($approver)->get('/')
+            ->assertOk()
+            ->assertSee('waiting for your input or decision')
+            ->assertSee('Events by level')
+            ->assertSee('Events by status');
+    }
+
     private function createEvent(int $ownerId, string $title, string $status): void
     {
         DB::table('events')->insert([

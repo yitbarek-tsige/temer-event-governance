@@ -65,7 +65,8 @@
     @endforeach
 </div>
 @endif
-<div class="dashboard-summary">
+<div class="dashboard-summary @if($employeeRole) dashboard-summary--employee @endif">
+    @if(! $employeeRole)
     <div class="card summary-card summary-list-card">
         <a class="summary-link" href="/inbox"><b>{{ $waiting }}</b><span>waiting for your input or decision</span></a>
         @foreach($waitingItems as $item)
@@ -75,6 +76,7 @@
         </a>
         @endforeach
     </div>
+    @endif
     <div class="card summary-list-card">
         <b>Upcoming events (next 60 days)</b>
         @forelse($upcoming as $e)
@@ -85,8 +87,10 @@
         @empty<p class="muted">No approved events in the next 60 days.</p>@endforelse
     </div>
 </div>
+@if(! $employeeRole)
 <div class="card"><b>Events by level</b><br><canvas data-chart="donut" data-labels='@json($byLevel->keys()->map(fn($k)=>"Level $k"))' data-values='@json($byLevel->values())'></canvas></div>
 <div class="card"><b>Events by status</b><br><canvas data-chart="bar" data-labels='@json($byStatus->keys())' data-values='@json($byStatus->values())'></canvas></div>
+@endif
 <div class="card"><b>Your events</b>
 @forelse($mine as $e)
 <a class="row-card" href="/events/{{ $e->id }}">

@@ -22,6 +22,8 @@ class DashboardController extends Controller
             ]);
         }
 
+        $employeeRole = $u->hasAny(['employee'])
+            && ! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event']);
         $ev = DB::table('events');
         $currentRoundQuery = fn () => DB::table('approvals as a')
             ->joinSub(DB::table('approvals')->select('event_id', DB::raw('MAX(round) as round'))->groupBy('event_id'), 'current_rounds',
@@ -64,6 +66,6 @@ class DashboardController extends Controller
             'eventNotifications' => $u->hasAny(['csco']) ? $u->unreadNotifications()->latest()->get() : collect(),
             'mine' => DB::table('events')->where('owner_id', $u->id)->orderByDesc('id')->limit(5)->get()];
 
-        return view('dashboard', ['eventRole' => false] + $d);
+        return view('dashboard', ['eventRole' => false, 'employeeRole' => $employeeRole] + $d);
     }
 }

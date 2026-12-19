@@ -2,13 +2,10 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\User;
-use App\Notifications\LevelOneEventSubmitted;
 use App\Services\Policy;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 
 class EventController extends Controller
@@ -248,10 +245,6 @@ class EventController extends Controller
                 if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
                     $block[] = 'No eligible approver is available for this event owner.';
                 }
-                $ccsoUsers = $ev['level'] === 1 ? User::whereJsonContains('roles', 'csco')->get() : collect();
-                if ($ev['level'] === 1 && $ccsoUsers->isEmpty()) {
-                    $block[] = 'No CCSO account is available to notify.';
-                }
                 if ($block) {
                     return back()->withErrors($block);
                 }
@@ -268,14 +261,6 @@ class EventController extends Controller
                     ]);
                 }
                 DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'cal_status' => 'Proposed', 'submitted_at' => now(), 'level' => $ev['level']]);
-                if ($ev['level'] === 1) {
-                    Notification::send($ccsoUsers, new LevelOneEventSubmitted(
-                        (int) $id,
-                        $e->title,
-                        $e->event_date,
-                        $u->name,
-                    ));
-                }
                 break;
             case 'report': $this->own($id, $r);
                 abort_unless(

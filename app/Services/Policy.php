@@ -71,7 +71,6 @@ class Policy
         };
 
         if ($ev['level'] === 1) {
-            $steps[] = [0, 'csco', 'inform', 'Level 1 event notification'];
             $addApproval(1, 'ld_manager', 'Level 1 approval');
         } else {
             $addConsultation('ld_manager', 'L&D consultation');

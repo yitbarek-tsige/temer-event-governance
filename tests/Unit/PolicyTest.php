@@ -7,7 +7,7 @@ use PHPUnit\Framework\TestCase;
 
 class PolicyTest extends TestCase
 {
-    public function test_level_one_informs_ccso_and_routes_approval_to_ld(): void
+    public function test_level_one_routes_approval_to_ld_without_informing_ccso(): void
     {
         $chain = Policy::chain(
             ['event_type' => 'learning', 'refreshment' => 'drinks'],
@@ -16,7 +16,7 @@ class PolicyTest extends TestCase
         );
 
         $this->assertSame(
-            [[0, 'csco', 'inform'], [1, 'ld_manager', 'approve']],
+            [[1, 'ld_manager', 'approve']],
             array_map(fn ($step) => [$step[0], $step[1], $step[2]], $chain),
         );
     }

@@ -1,5 +1,5 @@
 <!doctype html><html lang="en"><head><meta charset="utf-8"><title>Temer Events</title><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#202b12">
-<meta name="csrf-token" content="{{ csrf_token() }}"><link rel="stylesheet" href="/css/app.css?v=20261219-2"></head><body>
+<meta name="csrf-token" content="{{ csrf_token() }}"><link rel="stylesheet" href="/css/app.css?v=20261219-3"></head><body>
 <header>
 <a class="brand" href="/" aria-label="Temer Events home">
 <img src="{{ asset('images/temer-logo.png') }}" alt=""><span>Temer Events</span>

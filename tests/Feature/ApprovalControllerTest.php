@@ -113,7 +113,7 @@ class ApprovalControllerTest extends TestCase
             ->assertDontSee('Notify');
     }
 
-    public function test_level_one_submission_informs_ccso_by_email_and_in_app(): void
+    public function test_level_one_submission_does_not_inform_ccso(): void
     {
         $this->seed(DatabaseSeeder::class);
         Notification::fake();
@@ -124,22 +124,21 @@ class ApprovalControllerTest extends TestCase
 
         $this->actingAs($owner)->post("/events/{$eventId}/submit")->assertRedirect();
 
-        Notification::assertSentTo($ccso, LevelOneEventSubmitted::class, function (LevelOneEventSubmitted $notification, array $channels) use ($eventId): bool {
-            $this->assertSame(['database', 'mail'], $channels);
-
-            return $notification->eventId === $eventId
-                && $notification->eventTitle === 'Customer Service Basics';
-        });
-        $this->assertDatabaseHas('approvals', [
+        Notification::assertNotSentTo($ccso, LevelOneEventSubmitted::class);
+        $this->assertDatabaseMissing('approvals', [
             'event_id' => $eventId,
             'role' => 'csco',
             'kind' => 'inform',
-            'status' => 'Informed',
+        ]);
+        $this->assertDatabaseHas('approvals', [
+            'event_id' => $eventId,
+            'role' => 'ld_manager',
+            'kind' => 'approve',
         ]);
         $this->actingAs($owner)->get("/events/{$eventId}")
             ->assertOk()
-            ->assertSee('CCSO')
-            ->assertSee('Informed');
+            ->assertSee('L&D Manager')
+            ->assertDontSee('Informed');
     }
 
     public function test_ccso_can_open_their_in_app_event_notification(): void
