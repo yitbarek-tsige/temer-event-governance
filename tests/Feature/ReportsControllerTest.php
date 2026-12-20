@@ -98,7 +98,7 @@ class ReportsControllerTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
         $eventId = DB::table('events')->value('id');
-        $this->travelTo(Carbon::parse('2030-01-15 10:00:00'));
+        $this->travelTo(Carbon::parse('2030-01-15 10:00:00', 'Africa/Addis_Ababa'));
         DB::table('events')->where('id', $eventId)->update([
             'status' => 'Approved',
             'event_date' => '2030-01-15',
@@ -120,6 +120,39 @@ class ReportsControllerTest extends TestCase
         ])->assertForbidden();
 
         $this->assertDatabaseMissing('reports', ['event_id' => $eventId]);
+    }
+
+    public function test_owner_can_save_report_after_completed_event_end_time_in_addis_ababa(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        $this->travelTo(Carbon::parse('2030-01-15 18:30:00', 'UTC'));
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Completed',
+            'event_date' => '2030-01-15',
+            'start_time' => '09:00:00',
+            'end_time' => '21:00:00',
+        ]);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $this->actingAs($owner)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertSee('Post-event report')
+            ->assertSee('Save report');
+
+        $this->actingAs($owner)->post("/events/{$eventId}/report", [
+            'attendance' => 20,
+            'no_shows' => 2,
+            'actual_cost' => 25000,
+            'outcome_measure' => 'Attendance',
+        ])->assertRedirect()->assertSessionHas('ok', 'Report saved.');
+
+        $this->assertDatabaseHas('reports', [
+            'event_id' => $eventId,
+            'attendance' => 20,
+            'no_shows' => 2,
+            'actual_cost' => 25000,
+        ]);
     }
 
     public function test_reports_page_lists_completed_events_for_allowed_roles(): void

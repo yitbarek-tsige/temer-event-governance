@@ -1,13 +1,15 @@
 @extends('layout')
 @php($u = auth()->user())
-@php($isOwner = $e->owner_id == $u->id)
+@php($eventRole = $u->hasAny(['event']))
+@php($isOwner = $e->owner_id == $u->id && ! $eventRole)
 @php($canEditReport = $isOwner && $reportAvailable)
+@php($showApprovalActivity = $approvals->isNotEmpty() && ! $eventRole)
 @section('c')
 <a class="back-link" href="/events" aria-label="Back to events">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19 12H5"/><path d="m12 19-7-7 7-7"/></svg>
 </a>
-<h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span></h2>
-<div class="muted">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }} · {{ $e->status }} · {{ number_format($e->total_cost) }} ETB</div>
+<h2>{{ $e->title }} <span class="lvl l{{ $e->level }}">Level {{ $e->level }}</span> @if($eventRole)<span class="row-card-status">{{ $e->status }}</span>@endif</h2>
+<div class="muted">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }} · {{ $e->status }} · {{ $briefReviewPending && ! $e->budget_holder ? 'Awaiting L&D budget review' : number_format($e->total_cost).' ETB' }}</div>
 @foreach($ev['issues'] as $i)<div class="warn">{{ $i }}</div>@endforeach
 
 @if($isOwner && $rejection)
@@ -15,22 +17,22 @@
 @endif
 
 <div class="event-tabs" role="tablist" aria-label="Event information">
-    @if($approvals->isNotEmpty())
+    @if($showApprovalActivity)
     <button type="button" role="tab" id="event-activity-tab" aria-controls="event-activity" aria-selected="true" data-event-tab="event-activity">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span>Approval activity</span>
     </button>
     @endif
-    <button type="button" role="tab" id="event-details-tab" aria-controls="event-details" aria-selected="{{ $approvals->isEmpty() ? 'true' : 'false' }}" @if($approvals->isNotEmpty()) tabindex="-1" @endif data-event-tab="event-details">
+    <button type="button" role="tab" id="event-details-tab" aria-controls="event-details" aria-selected="{{ $showApprovalActivity ? 'false' : 'true' }}" @if($showApprovalActivity) tabindex="-1" @endif data-event-tab="event-details">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v5h5m-9 4h5m-5 4h5"/></svg><span>Details</span>
     </button>
 </div>
-<section id="event-details" class="event-tab-panel" role="tabpanel" aria-labelledby="event-details-tab" @if($approvals->isNotEmpty()) hidden @endif>
+<section id="event-details" class="event-tab-panel" role="tabpanel" aria-labelledby="event-details-tab" @if($showApprovalActivity) hidden @endif>
     <div class="card">
         <b>Event details</b>
         <div class="report-details">
             <div><b>Objective</b><p>{{ $e->objective ?: 'Not specified' }}</p></div>
             <div><b>Audience</b><p>{{ $e->audience ?: 'Not specified' }}</p></div>
-            <div><b>Budget holder</b><p>{{ $e->budget_holder ?: 'Not specified' }}</p></div>
+            <div><b>Budget holder</b><p>{{ $e->budget_holder ?: ($briefReviewPending ? 'Awaiting L&D budget review' : 'Not specified') }}</p></div>
             <div><b>Event type</b><p>{{ match($e->event_type) {
                 'learning' => 'Learning',
                 'culture' => 'Culture & Recognition',
@@ -48,7 +50,7 @@
             } }} · {{ $e->start_time ? \Carbon\Carbon::parse($e->start_time)->format('g:i A') : 'Start time not set' }}@if($e->end_time)–{{ \Carbon\Carbon::parse($e->end_time)->format('g:i A') }}@endif</p>
             @if($e->is_recurring)
             <small>Occurrence dates ({{ count($occurrenceDates) }}): {{ implode(', ', $occurrenceDates) }}</small>
-            <p>Cost per event: {{ number_format($e->cost_per_event, 2) }} ETB</p>
+            <p>Cost per event: {{ $briefReviewPending && ! $e->budget_holder ? 'Awaiting L&D budget review' : number_format($e->cost_per_event, 2).' ETB' }}</p>
             @endif
             </div>
             <div><b>Venue</b><p>{{ $e->venue === 'external' ? 'External' : 'Internal' }}{{ $e->venue_name ? ' · '.$e->venue_name : '' }}</p></div>
@@ -63,8 +65,8 @@
             } }}</p></div>
             <div><b>Departments involved</b><p>{{ $e->departments }}</p></div>
             <div><b>Add-ons</b><p>{{ $e->addons ?: 'None specified' }}</p></div>
-            <div><b>Estimated cost</b><p>{{ number_format($e->total_cost, 2) }} ETB</p></div>
-            <div><b>Cost per head</b><p>{{ $e->cost_per_head !== null ? number_format($e->cost_per_head, 2).' ETB' : 'Not provided' }}</p></div>
+            <div><b>Estimated cost</b><p>{{ $briefReviewPending && ! $e->budget_holder ? 'Awaiting L&D budget review' : number_format($e->total_cost, 2).' ETB' }}</p></div>
+            <div><b>Cost per head</b><p>{{ $e->cost_per_head !== null ? number_format($e->cost_per_head, 2).' ETB' : ($briefReviewPending ? 'Awaiting L&D budget review' : 'Not provided') }}</p></div>
             <div><b>Outcome measure</b><p>{{ $e->outcome_measure ?: 'Not specified' }}</p></div>
             <div><b>Additional requirements</b><p>{{ implode(' · ', array_filter([
                 $e->company_wide ? 'Company-wide audience' : null,
@@ -78,10 +80,41 @@
         </div>
     </div>
 </section>
-@if($approvals->isNotEmpty())
+@if($showApprovalActivity)
 <section id="event-activity" class="event-tab-panel" role="tabpanel" aria-labelledby="event-activity-tab">
     <div class="card">
         <b>Approval activity</b>
+        @if($approvals->where('kind', 'brief')->isNotEmpty())
+        <h3>Brief and budget review</h3>
+        @foreach($approvals->where('kind', 'brief') as $a)
+        <div class="approval-step approval-step--{{ strtolower($a->status) }}">
+            <div class="approval-step-header">
+                <b>@if($a->round < $currentRound)<span class="approval-round">Previous submission</span>@endif {{ $a->role_label }}</b>
+                <span class="approval-status approval-status--{{ strtolower($a->status) }}">{{ $a->status }}</span>
+            </div>
+            <div class="approval-step-details">
+                <span class="approval-person">{{ $a->assignee_name }}</span>
+                @if($a->decider_name && $a->decider_name !== $a->assignee_name)<span>Actioned by {{ $a->decider_name }}</span>@endif
+                @if($a->decided_at_display)<span>{{ $a->decided_at_display }}</span>@endif
+            </div>
+            @if($a->note)<div class="approval-step-note">Decision note: {{ $a->note }}</div>@endif
+            @if($a->can_review_brief)
+            <div class="approval-decision">
+                <form method="post" action="/approvals/{{ $a->id }}">@csrf
+                    <label>Budget holder<input name="budget_holder" value="{{ old('budget_holder', $e->budget_holder) }}" maxlength="255"></label>
+                    <label>Estimated total cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $e->total_cost) }}" min="0" step="0.01"></label>
+                    <label>Cost per head (ETB)<input type="number" name="cost_per_head" value="{{ old('cost_per_head', $e->cost_per_head) }}" min="0" step="0.01"></label>
+                    <label>Decision note (required to reject)<textarea name="note" maxlength="2000">{{ old('note') }}</textarea></label>
+                    <div class="row">
+                        <button name="approve" value="1">Approve and continue</button>
+                        <button class="bad" name="approve" value="0">Reject</button>
+                    </div>
+                </form>
+            </div>
+            @endif
+        </div>
+        @endforeach
+        @endif
         @if($approvals->where('kind', 'inform')->isNotEmpty())
         <h3>Informed</h3>
         @foreach($approvals->where('kind', 'inform') as $a)
@@ -148,21 +181,24 @@
 </section>
 @endif
 
-@if($ev['quotes'] > 0)
+@if(($canManageQuotes && ($requiredQuoteCount > 0 || $briefReviewPending)) || $quotes->isNotEmpty())
 <div class="card">
     <b>Quote</b>
+    @if($canManageQuotes && $requiredQuoteCount > $quotes->count())
+    <div class="warn">Upload at least {{ $requiredQuoteCount }} written quote(s) to support this estimated cost.</div>
+    @endif
     @forelse($quotes as $q)
     <div class="row">
         <span>{{ $q->vendor }}: {{ number_format($q->amount) }} ETB</span>
         @if($q->file)<a href="{{ route('events.quotes.download', [$e->id, $q->id]) }}">Open quote file</a>@endif
-        @if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
+        @if($canManageQuotes)
         <form method="post" action="{{ route('events.quotes.destroy', [$e->id, $q->id]) }}">@csrf @method('DELETE')<button class="bad">Delete quote</button></form>
         @endif
     </div>
     @empty
     <p class="muted">No quotes have been added.</p>
     @endforelse
-    @if($isOwner && in_array($e->status, ['Draft', 'Rejected']))
+    @if($canManageQuotes)
     <form method="post" action="/events/{{ $e->id }}/quote" enctype="multipart/form-data">@csrf
         <label>Vendor<input name="vendor" required></label>
         <label>Amount<input name="amount" type="number" min="0" step="0.01" required></label>
@@ -184,7 +220,7 @@
 </div>
 @endif
 
-@if($reportAvailable)
+@if($reportAvailable && ! $eventRole)
 <div class="card">
     <b>Post-event report</b>
     @if($report)

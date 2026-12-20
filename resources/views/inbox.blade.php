@@ -1,4 +1,33 @@
 @extends('layout')@section('c')<h2>Approvals</h2>
+<h3>Briefs waiting for budget review</h3>
+@forelse($briefRows as $x)
+<div class="approval-item">
+    <a class="row-card" href="/events/{{ $x->event_id }}">
+        <span class="row-card-main">
+            <span class="row-card-title">{{ $x->title }}</span>
+            <span class="row-card-meta">{{ $x->event_date }} · Initial brief and budget review</span>
+        </span>
+        <span class="row-card-side">
+            <span class="lvl l{{ $x->level }}">L{{ $x->level }}</span>
+            <span class="row-card-status">Pending</span>
+            <span class="row-card-chevron" aria-hidden="true">›</span>
+        </span>
+    </a>
+    <div class="card approval-decision">
+        <form method="post" action="/approvals/{{ $x->id }}">@csrf
+            <label>Budget holder<input name="budget_holder" value="{{ old('budget_holder', $x->budget_holder) }}" maxlength="255"></label>
+            <label>Estimated total cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $x->total_cost) }}" min="0" step="0.01"></label>
+            <label>Cost per head (ETB)<input type="number" name="cost_per_head" value="{{ old('cost_per_head', $x->cost_per_head) }}" min="0" step="0.01"></label>
+            <label>Decision note (required to reject)<textarea name="note" maxlength="2000">{{ old('note') }}</textarea></label>
+            <div class="row">
+                <button name="approve" value="1">Approve and continue</button>
+                <button class="bad" name="approve" value="0">Reject</button>
+            </div>
+        </form>
+    </div>
+</div>
+@empty<p class="muted">No briefs waiting for L&D budget review.</p>@endforelse
+
 <h3>Your input requested</h3>
 @forelse($consultRows as $x)
 <div class="approval-item">

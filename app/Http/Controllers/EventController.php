@@ -2,11 +2,14 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\User;
+use App\Notifications\EventBriefSubmittedForReview;
 use App\Services\EventSchedule;
 use App\Services\Policy;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 
@@ -47,6 +50,12 @@ class EventController extends Controller
             $d['recurrence_end'] = null;
             $d['cost_per_event'] = null;
         }
+        if ($r->user()->isRegularEmployee()) {
+            $d['budget_holder'] = '';
+            $d['total_cost'] = 0;
+            $d['cost_per_event'] = null;
+            $d['cost_per_head'] = null;
+        }
 
         return $d;
     }
@@ -62,9 +71,13 @@ class EventController extends Controller
         return view('events.index', ['events' => $q->get()]);
     }
 
-    public function create()
+    public function create(Request $r)
     {
-        return view('events.form');
+        $this->authorizeBriefManagement($r);
+
+        return view('events.form', [
+            'budgetReviewRequired' => $r->user()->isRegularEmployee(),
+        ]);
     }
 
     public function preview(Request $r)
@@ -74,6 +87,7 @@ class EventController extends Controller
 
     public function store(Request $r)
     {
+        $this->authorizeBriefManagement($r);
         $this->validateEventRequest($r);
         $d = $this->data($r);
         $ev = Policy::evaluate($d);
@@ -89,14 +103,19 @@ class EventController extends Controller
 
     public function edit(Request $r, int $id)
     {
+        $this->authorizeBriefManagement($r);
         $event = $this->own($id, $r);
         abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
 
-        return view('events.form', ['event' => $event]);
+        return view('events.form', [
+            'event' => $event,
+            'budgetReviewRequired' => $r->user()->isRegularEmployee(),
+        ]);
     }
 
     public function update(Request $r, int $id)
     {
+        $this->authorizeBriefManagement($r);
         $event = $this->own($id, $r);
         abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
         $this->validateEventRequest($r);
@@ -113,9 +132,9 @@ class EventController extends Controller
             ->with('ok', "Brief updated as Level {$evaluation['level']}. It is ready to submit for approval.");
     }
 
-    private function eventValidationRules(): array
+    private function eventValidationRules(bool $budgetReviewRequired): array
     {
-        return [
+        $rules = [
             'title' => 'required',
             'event_date' => 'required_unless:is_recurring,1|nullable|date',
             'is_recurring' => 'nullable|boolean',
@@ -125,7 +144,7 @@ class EventController extends Controller
             'objective' => 'required',
             'audience' => 'required',
             'outcome_measure' => 'required',
-            'budget_holder' => 'required|string',
+            'budget_holder' => $budgetReviewRequired ? 'nullable|string' : 'required|string',
             'event_type' => 'required|in:learning,culture,external,business',
             'business_case' => 'nullable|required_if:event_type,external|string',
             'duration' => 'required',
@@ -139,11 +158,19 @@ class EventController extends Controller
             'tier' => 'required',
             'justification' => 'nullable|required_if:trainer,external|string',
         ];
+        if ($budgetReviewRequired) {
+            unset($rules['total_cost'], $rules['cost_per_event'], $rules['cost_per_head']);
+        }
+
+        return $rules;
     }
 
     private function validateEventRequest(Request $request): void
     {
-        $validator = Validator::make($request->all(), $this->eventValidationRules());
+        $validator = Validator::make(
+            $request->all(),
+            $this->eventValidationRules($request->user()->isRegularEmployee())
+        );
         $validator->after(function ($validator) use ($request): void {
             if (! $request->boolean('is_recurring')
                 || $validator->errors()->hasAny(['recurrence_start', 'recurrence_end'])) {
@@ -189,12 +216,22 @@ class EventController extends Controller
         $hasPendingConsultations = $approvals->contains(fn ($approval) => $approval->round == $currentRound
             && $approval->kind === 'consult'
             && $approval->status === 'Pending');
-        $approvals->each(function ($approval) use ($roleLabels, $roleOwners, $user, $e, $currentRound, $hasPendingConsultations) {
+        $briefReviewPending = $approvals->contains(fn ($approval) => $approval->round == $currentRound
+            && $approval->kind === 'brief'
+            && $approval->status === 'Pending');
+        $approvals->each(function ($approval) use ($roleLabels, $roleOwners, $user, $e, $currentRound, $hasPendingConsultations, $briefReviewPending) {
             $approval->role_label = $roleLabels[$approval->role] ?? $approval->role;
             $approval->assignee_name = $roleOwners[$approval->role] ?? 'Unassigned';
             $approval->decided_at_display = $approval->decided_at
                 ? Carbon::parse($approval->decided_at, 'UTC')->timezone('Africa/Addis_Ababa')->format('Y-m-d H:i').' EAT'
                 : null;
+            $approval->can_review_brief = $e->status === 'Pending'
+                && $briefReviewPending
+                && $approval->round == $currentRound
+                && $approval->kind === 'brief'
+                && $approval->status === 'Pending'
+                && $e->owner_id != $user->id
+                && $user->hasAny([$approval->role]);
             $approval->can_respond = $e->status === 'Pending'
                 && $approval->round == $currentRound
                 && $approval->kind === 'consult'
@@ -218,20 +255,39 @@ class EventController extends Controller
             ->select('a.*', 'u.name as decider_name')
             ->first();
         $report = DB::table('reports')->where('event_id', $id)->first();
-        $isOwner = $e->owner_id == auth()->id();
+        $isOwner = $e->owner_id == $user->id && ! $user->hasAny(['event']);
+        $quotes = DB::table('quotes')->where('event_id', $id)->get();
+        $evaluation = Policy::evaluate((array) $e);
+        $requiredQuoteCount = $evaluation['quotes'];
+        if ($briefReviewPending && $e->refreshment !== 'drinks') {
+            $requiredQuoteCount = max(1, $requiredQuoteCount);
+        }
+        $canManageQuotes = (
+            $isOwner
+            && in_array($e->status, ['Draft', 'Rejected'], true)
+            && ! $user->isRegularEmployee()
+        ) || (
+            $briefReviewPending
+            && $e->status === 'Pending'
+            && $e->owner_id != $user->id
+            && $user->hasAny(['ld_manager'])
+        );
         $reportAvailable = in_array($e->status, ['Approved', 'Completed'], true) && $this->eventHasEnded($e);
         $reportEditing = $reportAvailable && $isOwner && request()->boolean('edit_report') && $report;
 
         return view('events.show', [
             'e' => $e,
-            'ev' => Policy::evaluate((array) $e),
+            'ev' => $evaluation,
             'occurrenceDates' => $e->is_recurring
                 ? EventSchedule::occurrences($e->recurrence_start, $e->recurrence_end, $e->recurrence_frequency)
                 : [],
             'approvals' => $approvals,
             'currentRound' => $currentRound,
+            'briefReviewPending' => $briefReviewPending,
+            'requiredQuoteCount' => $requiredQuoteCount,
+            'canManageQuotes' => $canManageQuotes,
             'rejection' => $rejection,
-            'quotes' => DB::table('quotes')->where('event_id', $id)->get(),
+            'quotes' => $quotes,
             'report' => $report,
             'reportAvailable' => $reportAvailable,
             'reportEditing' => $reportEditing,
@@ -242,14 +298,14 @@ class EventController extends Controller
     {
         $finalEventDate = $event->is_recurring ? $event->recurrence_end : $event->event_date;
         if ($event->end_time) {
-            return Carbon::parse($finalEventDate.' '.$event->end_time)->isPast();
+            return Carbon::parse($finalEventDate.' '.$event->end_time, 'Africa/Addis_Ababa')->isPast();
         }
 
         if ($event->start_time) {
-            return Carbon::parse($finalEventDate.' '.$event->start_time)->isPast();
+            return Carbon::parse($finalEventDate.' '.$event->start_time, 'Africa/Addis_Ababa')->isPast();
         }
 
-        return Carbon::parse($finalEventDate)->endOfDay()->isPast();
+        return Carbon::parse($finalEventDate, 'Africa/Addis_Ababa')->endOfDay()->isPast();
     }
 
     public function downloadQuote($eventId, $quoteId)
@@ -264,8 +320,9 @@ class EventController extends Controller
 
     public function deleteQuote(Request $r, $eventId, $quoteId)
     {
-        $event = $this->own($eventId, $r);
-        abort_unless(in_array($event->status, ['Draft', 'Rejected'], true), 403, 'Quotes can only be deleted while the event is a draft or rejected.');
+        $event = DB::table('events')->find($eventId);
+        abort_unless($event, 404);
+        abort_unless($this->canManageQuotes($event, $r), 403, 'Only the Event Owner or L&D during budget review can change quotes.');
         $quote = DB::table('quotes')->where('event_id', $eventId)->where('id', $quoteId)->first();
         abort_unless($quote, 404);
 
@@ -279,12 +336,13 @@ class EventController extends Controller
 
     public function act(Request $r, $id, $action)
     {
+        $this->authorizeBriefManagement($r);
         $u = $r->user();
         $e = DB::table('events')->find($id);
         abort_unless($e, 404);
         switch ($action) {
-            case 'quote': $event = $this->own($id, $r);
-                abort_unless(in_array($event->status, ['Draft', 'Rejected'], true), 403, 'Quotes can only be added while the event is a draft or rejected.');
+            case 'quote':
+                abort_unless($this->canManageQuotes($e, $r), 403, 'Only the Event Owner or L&D during budget review can change quotes.');
                 $r->validate(['vendor' => 'required', 'amount' => 'required|numeric', 'file' => 'nullable|file|max:10240']);
                 $quote = ['event_id' => $id, 'vendor' => $r->vendor, 'amount' => $r->amount];
                 if ($r->hasFile('file')) {
@@ -292,18 +350,59 @@ class EventController extends Controller
                 }
                 DB::table('quotes')->insert($quote);
 
-                return back()->with('ok', 'Quote added successfully. Submit the brief when all required quotes are ready.');
+                $message = $e->status === 'Pending'
+                    ? 'Quote added successfully. L&D can approve once all required quotes are attached.'
+                    : 'Quote added successfully. Submit the brief when all required quotes are ready.';
+
+                return back()->with('ok', $message);
             case 'submit': $this->own($id, $r);
                 abort_unless(in_array($e->status, ['Draft', 'Rejected'], true), 403, 'Only draft or rejected events can be submitted.');
                 $ev = Policy::evaluate((array) $e);
                 $n = DB::table('quotes')->where('event_id', $id)->count();
                 $block = [];
-                if ($n < $ev['quotes']) {
+                if (! $u->isRegularEmployee() && $n < $ev['quotes']) {
                     $block[] = "Upload at least {$ev['quotes']} written quote(s); you have $n.";
                 }
                 if (in_array('An external provider needs a written justification.', $ev['issues'], true)) {
                     $block[] = 'An external provider needs a written justification.';
                 }
+                if ($u->isRegularEmployee()) {
+                    $ldManagers = User::whereJsonContains('roles', 'ld_manager')->get();
+                    if ($ldManagers->isEmpty()) {
+                        $block[] = 'No L&D manager is available to review this brief.';
+                    }
+                    if ($block) {
+                        return back()->withErrors($block);
+                    }
+
+                    $round = (DB::table('approvals')->where('event_id', $id)->max('round') ?? 0) + 1;
+                    DB::transaction(function () use ($id, $round): void {
+                        DB::table('approvals')->insert([
+                            'event_id' => $id,
+                            'round' => $round,
+                            'seq' => 1,
+                            'role' => 'ld_manager',
+                            'kind' => 'brief',
+                            'status' => 'Pending',
+                            'why' => 'Initial brief and budget review',
+                        ]);
+                        DB::table('events')->where('id', $id)->update([
+                            'status' => 'Pending',
+                            'cal_status' => 'Proposed',
+                            'submitted_at' => now(),
+                            'updated_at' => now(),
+                        ]);
+                    });
+                    Notification::send($ldManagers, new EventBriefSubmittedForReview(
+                        $id,
+                        $e->title,
+                        $e->event_date,
+                        $u->name,
+                    ));
+
+                    return back()->with('ok', 'Brief submitted to L&D for budget review.');
+                }
+
                 $chain = Policy::chain((array) $e, $ev, $u->roles);
                 if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
                     $block[] = 'No eligible approver is available for this event owner.';
@@ -355,9 +454,50 @@ class EventController extends Controller
         return back()->with('ok', 'Done');
     }
 
-    public function calendar()
+    private function hasPendingBriefReview(int $eventId): bool
     {
-        $events = DB::table('events')->whereNotIn('status', ['Draft'])->orderBy('event_date')->orderBy('start_time')->get();
+        $currentRound = DB::table('approvals')->where('event_id', $eventId)->max('round');
+
+        return $currentRound !== null
+            && DB::table('approvals')
+                ->where('event_id', $eventId)
+                ->where('round', $currentRound)
+                ->where('kind', 'brief')
+                ->where('status', 'Pending')
+                ->exists();
+    }
+
+    private function canManageQuotes(object $event, Request $request): bool
+    {
+        $user = $request->user();
+        if ($user->hasAny(['event'])) {
+            return false;
+        }
+
+        if (in_array($event->status, ['Draft', 'Rejected'], true)) {
+            return $event->owner_id == $user->id && ! $user->isRegularEmployee();
+        }
+
+        return $event->status === 'Pending'
+            && $event->owner_id != $user->id
+            && $user->hasAny(['ld_manager'])
+            && $this->hasPendingBriefReview((int) $event->id);
+    }
+
+    private function authorizeBriefManagement(Request $request): void
+    {
+        abort_unless(! $request->user()->hasAny(['event']), 403, 'Event coordinators have read-only access.');
+    }
+
+    public function calendar(Request $r)
+    {
+        $eventsQuery = DB::table('events');
+        if ($r->user()->hasAny(['event'])) {
+            $eventsQuery->where('status', 'Approved');
+        } else {
+            $eventsQuery->whereNotIn('status', ['Draft']);
+        }
+        $events = $eventsQuery->orderBy('event_date')->orderBy('start_time')->get();
         $ev = collect();
         foreach ($events as $event) {
             $dates = $event->is_recurring

@@ -27,6 +27,6 @@ Route::middleware('auth')->group(function () {
     Route::get('/inbox', [ApprovalController::class, 'inbox']);
     Route::post('/approvals/{id}/respond', [ApprovalController::class, 'respond']);
     Route::post('/approvals/{id}', [ApprovalController::class, 'decide']);
-    Route::get('/calendar', [EventController::class, 'calendar'])->middleware('role:dept_head,ld_manager,pc_director,csco,coo');
+    Route::get('/calendar', [EventController::class, 'calendar'])->middleware('role:dept_head,ld_manager,pc_director,csco,coo,event');
     Route::get('/reports', [ReportsController::class, 'index'])->middleware('role:ld_manager,pc_director,csco,coo');
 });

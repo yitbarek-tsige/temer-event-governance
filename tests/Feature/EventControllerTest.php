@@ -3,9 +3,11 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Notifications\EventBriefSubmittedForReview;
 use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 
 class EventControllerTest extends TestCase
@@ -40,25 +42,46 @@ class EventControllerTest extends TestCase
         $response->assertRedirect();
         $this->assertDatabaseHas('events', [
             'title' => 'External provider briefing',
-            'budget_holder' => 'Operations',
+            'budget_holder' => '',
+            'total_cost' => 0,
             'event_type' => 'external',
             'business_case' => 'The required expertise is not available internally.',
         ]);
     }
 
-    public function test_estimated_cost_per_head_is_saved_when_provided(): void
+    public function test_employee_cannot_set_budget_fields_when_creating_a_brief(): void
     {
         $this->seed(DatabaseSeeder::class);
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
 
         $this->actingAs($user)->post('/events', $this->eventData([
+            'budget_holder' => 'Untrusted budget holder',
+            'total_cost' => 25000,
+            'cost_per_event' => 25000,
             'cost_per_head' => 1250.50,
         ]))->assertRedirect();
 
         $this->assertDatabaseHas('events', [
             'title' => 'Team learning session',
-            'cost_per_head' => 1250.50,
+            'budget_holder' => '',
+            'total_cost' => 0,
+            'cost_per_event' => null,
+            'cost_per_head' => null,
         ]);
+    }
+
+    public function test_employee_brief_form_hides_budget_fields(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+
+        $response = $this->actingAs($user)->get('/events/new')->assertOk();
+
+        $response->assertDontSee('name="budget_holder"', false)
+            ->assertDontSee('name="total_cost"', false)
+            ->assertDontSee('name="cost_per_event"', false)
+            ->assertDontSee('name="cost_per_head"', false)
+            ->assertSee('L&D will add the budget holder and cost estimates');
     }
 
     public function test_external_provider_requires_justification_when_saving_event(): void
@@ -135,7 +158,7 @@ class EventControllerTest extends TestCase
     public function test_recurring_daily_brief_calculates_total_and_shows_each_calendar_occurrence(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $user = User::where('email', 'ld@temer.et')->firstOrFail();
         $data = $this->eventData([
             'is_recurring' => '1',
             'recurrence_frequency' => 'daily',
@@ -240,7 +263,7 @@ class EventControllerTest extends TestCase
             ->assertOk()
             ->assertSee('Edit Event Brief')
             ->assertSee('value="Customer Service Basics"', false)
-            ->assertSee('value="Operations"', false);
+            ->assertDontSee('name="budget_holder"', false);
 
         $this->actingAs($user)->put("/events/{$eventId}", $this->eventData([
             'title' => 'Updated team learning session',
@@ -252,6 +275,7 @@ class EventControllerTest extends TestCase
             'title' => 'Updated team learning session',
             'objective' => 'Build advanced shared skills',
             'status' => 'Draft',
+            'budget_holder' => '',
         ]);
     }
 
@@ -274,6 +298,7 @@ class EventControllerTest extends TestCase
     public function test_draft_event_hides_approval_activity_until_submission(): void
     {
         $this->seed(DatabaseSeeder::class);
+        Notification::fake();
         $eventId = DB::table('events')->value('id');
         DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
@@ -287,10 +312,12 @@ class EventControllerTest extends TestCase
             ->assertDontSee('Approver');
 
         $this->actingAs($user)->post("/events/{$eventId}/submit")->assertRedirect();
+        Notification::assertSentTo(User::where('email', 'ld@temer.et')->firstOrFail(), EventBriefSubmittedForReview::class);
         $this->actingAs($user)->get("/events/{$eventId}")
             ->assertOk()
             ->assertSee('Approval activity')
             ->assertSee('id="event-activity-tab" aria-controls="event-activity" aria-selected="true"', false)
+            ->assertSee('Brief and budget review')
             ->assertSee('Approver');
     }
 
@@ -322,7 +349,7 @@ class EventControllerTest extends TestCase
     public function test_event_with_quote_requirement_mentions_quotes_in_save_message(): void
     {
         $this->seed(DatabaseSeeder::class);
-        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $user = User::where('email', 'ld@temer.et')->firstOrFail();
 
         $response = $this->actingAs($user)->post('/events', $this->eventData([
             'trainer' => 'external',
@@ -371,6 +398,7 @@ class EventControllerTest extends TestCase
     public function test_event_submission_has_no_lead_time_exception_or_ceo_step(): void
     {
         $this->seed(DatabaseSeeder::class);
+        Notification::fake();
         $eventId = DB::table('events')->value('id');
         DB::table('events')->where('id', $eventId)->update([
             'status' => 'Draft',
@@ -392,10 +420,24 @@ class EventControllerTest extends TestCase
         $this->assertDatabaseHas('approvals', [
             'event_id' => $eventId,
             'role' => 'ld_manager',
+            'kind' => 'brief',
+        ]);
+        $briefApproval = DB::table('approvals')->where('event_id', $eventId)->where('kind', 'brief')->first();
+        $ldManager = User::where('email', 'ld@temer.et')->firstOrFail();
+        $this->actingAs($ldManager)->post("/approvals/{$briefApproval->id}", [
+            'approve' => '1',
+            'budget_holder' => 'Operations',
+            'total_cost' => 300001,
+            'cost_per_head' => 1000,
+        ])->assertRedirect();
+        $this->assertDatabaseHas('approvals', [
+            'event_id' => $eventId,
+            'role' => 'ld_manager',
             'kind' => 'approve',
         ]);
         $this->assertDatabaseMissing('approvals', ['event_id' => $eventId, 'role' => 'ceo']);
         $this->assertDatabaseMissing('approvals', ['event_id' => $eventId, 'kind' => 'approve', 'role' => 'csco']);
+        Notification::assertSentTo(User::where('email', 'ld@temer.et')->firstOrFail(), EventBriefSubmittedForReview::class);
     }
 
     public function test_business_case_is_saved_only_for_external_events(): void
@@ -442,7 +484,7 @@ class EventControllerTest extends TestCase
         }
     }
 
-    public function test_event_requires_a_budget_holder_and_valid_event_type(): void
+    public function test_employee_can_omit_budget_holder_but_invalid_event_type_is_rejected(): void
     {
         $this->seed(DatabaseSeeder::class);
 
@@ -451,14 +493,14 @@ class EventControllerTest extends TestCase
         unset($data['budget_holder']);
         $response = $this->actingAs($user)->post('/events', $data);
 
-        $response->assertSessionHasErrors(['budget_holder', 'event_type']);
+        $response->assertSessionHasErrors(['event_type']);
     }
 
     public function test_invalid_level_policy_inputs_are_rejected(): void
     {
         $this->seed(DatabaseSeeder::class);
 
-        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $user = User::where('email', 'ld@temer.et')->firstOrFail();
         $response = $this->actingAs($user)->post('/events', $this->eventData([
             'trainer' => 'third_party',
             'venue' => 'offsite',
@@ -470,24 +512,28 @@ class EventControllerTest extends TestCase
         $response->assertSessionHasErrors(['trainer', 'venue', 'refreshment', 'departments', 'total_cost']);
     }
 
-    public function test_quote_can_be_saved_without_a_file(): void
+    public function test_regular_employee_cannot_add_quotes_to_a_draft_event(): void
     {
         $this->seed(DatabaseSeeder::class);
 
         $user = User::where('email', 'emp@temer.et')->firstOrFail();
         $eventId = DB::table('events')->value('id');
-        DB::table('events')->where('id', $eventId)->update(['status' => 'Draft']);
+        DB::table('events')->where('id', $eventId)->update([
+            'status' => 'Draft',
+            'refreshment' => 'lunch',
+        ]);
+        $this->actingAs($user)->get("/events/{$eventId}")
+            ->assertOk()
+            ->assertDontSee('Add quote')
+            ->assertDontSee('Upload at least');
+
         $response = $this->actingAs($user)->post("/events/{$eventId}/quote", [
             'vendor' => 'Local provider',
             'amount' => 1000,
         ]);
 
-        $response->assertRedirect();
-        $this->assertDatabaseHas('quotes', [
-            'event_id' => $eventId,
-            'vendor' => 'Local provider',
-            'file' => null,
-        ]);
+        $response->assertForbidden();
+        $this->assertDatabaseMissing('quotes', ['event_id' => $eventId, 'vendor' => 'Local provider']);
     }
 
     public function test_external_provider_draft_without_justification_cannot_be_submitted(): void
@@ -513,7 +559,7 @@ class EventControllerTest extends TestCase
     {
         $this->seed(DatabaseSeeder::class);
 
-        $user = User::where('email', 'emp@temer.et')->firstOrFail();
+        $user = User::where('email', 'ld@temer.et')->firstOrFail();
         $base = [
             'total_cost' => 1000,
             'trainer' => 'internal',

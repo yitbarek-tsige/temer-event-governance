@@ -11,7 +11,9 @@
     <label>Objective<textarea name="objective" rows="2" required>{{ old('objective', $event->objective ?? '') }}</textarea></label>
     <label>Audience<input name="audience" value="{{ old('audience', $event->audience ?? '') }}" required></label>
     <label>Outcome measure (how you will check the result)<input name="outcome_measure" value="{{ old('outcome_measure', $event->outcome_measure ?? '') }}" required></label>
+    @unless($budgetReviewRequired)
     <label>Budget Holder<input name="budget_holder" value="{{ old('budget_holder', $event->budget_holder ?? '') }}" required></label>
+    @endunless
     <label>Event type<select name="event_type" required>
         <option value="learning" @selected(old('event_type', $event->event_type ?? 'learning') === 'learning')>Learning</option>
         <option value="culture" @selected(old('event_type', $event->event_type ?? '') === 'culture')>Culture &amp; Recognition</option>
@@ -79,6 +81,9 @@
 </div>
 <div class="fs">
     <h3>3. Scope and cost</h3>
+    @if($budgetReviewRequired)
+    <p class="muted">L&amp;D will add the budget holder and cost estimates after you submit your brief.</p>
+    @else
     <div id="single-cost-field">
         <label>Estimated cost (ETB)<input type="number" name="total_cost" value="{{ old('total_cost', $event->total_cost ?? 0) }}" min="0"></label>
     </div>
@@ -88,6 +93,7 @@
         <input type="hidden" name="total_cost" id="calculated-total-cost" value="0">
     </div>
     <label>Cost per head (ETB)<input type="number" name="cost_per_head" value="{{ old('cost_per_head', $event->cost_per_head ?? '') }}" min="0" step="0.01"></label>
+    @endif
     <label>Departments involved<input type="number" name="departments" value="{{ old('departments', $event->departments ?? 1) }}" min="1"></label>
     @foreach(['senior_guests' => 'External guests or speakers', 'media_gov_guests' => 'Media or government guests'] as $key => $label)
     <label class="chk"><input type="checkbox" name="{{ $key }}" @checked(old($key, session()->hasOldInput() ? false : ($event->$key ?? false)))> {{ $label }}</label>

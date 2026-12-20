@@ -10,7 +10,7 @@ class NotificationController extends Controller
 {
     public function open(Request $request, string $id): RedirectResponse
     {
-        abort_unless($request->user()->hasAny(['csco']), 403);
+        abort_unless($request->user()->hasAny(['csco', 'ld_manager']), 403);
 
         $notification = $request->user()->notifications()->whereKey($id)->firstOrFail();
         $eventId = $notification->data['event_id'] ?? null;

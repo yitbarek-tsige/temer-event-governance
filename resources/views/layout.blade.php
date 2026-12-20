@@ -14,13 +14,13 @@
 <a href="/events">
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 2v4m8-4v4M4 9h16M8 13h3m-3 4h7"/></svg>
 <span>Events</span></a>
-<a href="/events/new">
+@unless(auth()->user()->hasAny(['event']))<a href="/events/new">
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 8v8m-4-4h8"/></svg>
-<span>New brief</span></a>
+<span>New brief</span></a>@endunless
 @if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo']))<a href="/inbox">
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4h16v16H4z"/><path d="M4 13h4l2 3h4l2-3h4M8 8h8"/></svg>
 <span>Approvals</span></a>@endif
-@if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo']))<a href="/calendar">
+@if(auth()->user()->hasAny(['dept_head','ld_manager','pc_director','csco','coo','event']))<a href="/calendar">
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18M8 14h2m4 0h2m-8 3h2"/></svg>
 <span>Calendar</span></a>@endif
 @if(auth()->user()->hasAny(['ld_manager','pc_director','csco','coo']))<a href="/reports">

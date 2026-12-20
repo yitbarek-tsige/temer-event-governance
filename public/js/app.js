@@ -67,9 +67,11 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
   frequency.disabled=!isRecurring;frequency.required=isRecurring;
   recurrenceStart.disabled=!isRecurring;recurrenceStart.required=isRecurring;
   recurrenceEnd.disabled=!isRecurring;recurrenceEnd.required=isRecurring;
-  costPerEvent.disabled=!isRecurring;costPerEvent.required=isRecurring;
-  singleCostField.hidden=isRecurring;singleCost.disabled=isRecurring;
-  recurringCostField.hidden=!isRecurring;calculatedCost.disabled=!isRecurring;
+  if(costPerEvent){costPerEvent.disabled=!isRecurring;costPerEvent.required=isRecurring}
+  if(singleCostField)singleCostField.hidden=isRecurring;
+  if(singleCost)singleCost.disabled=isRecurring;
+  if(recurringCostField)recurringCostField.hidden=!isRecurring;
+  if(calculatedCost)calculatedCost.disabled=!isRecurring;
   recurrenceEnd.setCustomValidity('');
   recurrenceWarning.hidden=true;occurrenceList.replaceChildren();
   if(!isRecurring)return;
@@ -88,9 +90,10 @@ const f=document.getElementById('brief');if(f){const steps=[...f.querySelectorAl
    const list=document.createElement('ul');dates.forEach(value=>{const item=document.createElement('li');item.textContent=value;list.append(item)});
    occurrenceList.append(title,list)
   }
-  const total=(Number(costPerEvent.value)||0)*dates.length;
-  document.getElementById('calculated-total-label').textContent=`${total.toFixed(2)} ETB`;
-  calculatedCost.value=total.toFixed(2)
+  const total=(Number(costPerEvent?costPerEvent.value:0)||0)*dates.length;
+  const calculatedTotalLabel=document.getElementById('calculated-total-label');
+  if(calculatedTotalLabel)calculatedTotalLabel.textContent=`${total.toFixed(2)} ETB`;
+  if(calculatedCost)calculatedCost.value=total.toFixed(2)
  };
  const syncConditionalFields=()=>{
   const isExternal=f.elements.event_type.value==='external';

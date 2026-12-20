@@ -22,4 +22,10 @@ class User extends Authenticatable
     {
         return (bool) array_intersect($this->roles ?? [], $r);
     }
+
+    public function isRegularEmployee(): bool
+    {
+        return $this->hasAny(['employee'])
+            && ! $this->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event']);
+    }
 }
