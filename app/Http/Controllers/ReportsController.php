@@ -3,10 +3,11 @@
 namespace App\Http\Controllers;
 
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class ReportsController extends Controller
 {
-    public function index()
+    public function index(): View
     {
         $reports = DB::table('reports as r')
             ->join('events as e', 'e.id', '=', 'r.event_id')
@@ -25,7 +26,7 @@ class ReportsController extends Controller
                 DB::raw('CASE WHEN r.attendance > 0 THEN r.actual_cost / r.attendance END as cost_per_participant'),
             )
             ->orderByDesc('e.event_date')
-            ->get();
+            ->paginate(25);
 
         return view('reports.index', compact('reports'));
     }

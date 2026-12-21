@@ -7,14 +7,19 @@ use App\Notifications\EventBriefSubmittedForReview;
 use App\Services\EventSchedule;
 use App\Services\Policy;
 use Carbon\Carbon;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class EventController extends Controller
 {
+    private const EVENT_VIEW_ROLES = ['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event', 'system_admin'];
+
     const F = ['title', 'objective', 'audience', 'outcome_measure', 'budget_holder', 'event_type', 'business_case', 'event_date', 'is_recurring', 'recurrence_frequency', 'recurrence_start', 'recurrence_end', 'start_time', 'end_time', 'duration', 'trainer', 'venue', 'venue_name', 'tier', 'refreshment', 'departments', 'addons', 'justification', 'total_cost', 'cost_per_event', 'cost_per_head'];
 
     const B = ['company_wide', 'senior_guests', 'media_gov_guests', 'overnight', 'fasting_option'];
@@ -60,18 +65,18 @@ class EventController extends Controller
         return $d;
     }
 
-    public function index(Request $r)
+    public function index(Request $r): View
     {
         $u = $r->user();
         $q = DB::table('events as e')->join('users as o', 'o.id', '=', 'e.owner_id')->select('e.*', 'o.name as owner')->orderBy('event_date');
-        if (! $u->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event'])) {
+        if (! $u->hasAny(self::EVENT_VIEW_ROLES)) {
             $q->where(fn ($w) => $w->where('e.owner_id', $u->id)->orWhere('e.status', 'Approved'));
         }
 
-        return view('events.index', ['events' => $q->get()]);
+        return view('events.index', ['events' => $q->paginate(25)]);
     }
 
-    public function create(Request $r)
+    public function create(Request $r): View
     {
         $this->authorizeBriefManagement($r);
 
@@ -113,20 +118,25 @@ class EventController extends Controller
         ]);
     }
 
-    public function update(Request $r, int $id)
+    public function update(Request $r, int $id): RedirectResponse
     {
         $this->authorizeBriefManagement($r);
-        $event = $this->own($id, $r);
-        abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
         $this->validateEventRequest($r);
 
         $data = $this->data($r);
         $evaluation = Policy::evaluate($data);
-        DB::table('events')->where('id', $id)->update($data + [
-            'level' => $evaluation['level'],
-            'off_hours' => $evaluation['off_hours'],
-            'updated_at' => now(),
-        ]);
+        DB::transaction(function () use ($r, $id, $data, $evaluation): void {
+            $event = DB::table('events')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($event, 404);
+            abort_unless($event->owner_id == $r->user()->id, 403, 'Only the Event Owner can do this');
+            abort_unless($event->status === 'Draft', 403, 'Only draft events can be edited.');
+
+            DB::table('events')->where('id', $id)->where('status', 'Draft')->update($data + [
+                'level' => $evaluation['level'],
+                'off_hours' => $evaluation['off_hours'],
+                'updated_at' => now(),
+            ]);
+        });
 
         return redirect()->route('events.show', ['id' => $id])
             ->with('ok', "Brief updated as Level {$evaluation['level']}. It is ready to submit for approval.");
@@ -187,10 +197,11 @@ class EventController extends Controller
         $validator->validate();
     }
 
-    public function show($id)
+    public function show(Request $r, int $id): View
     {
         $e = DB::table('events')->find($id);
         abort_unless($e, 404);
+        abort_unless($this->canViewEvent($r, $e), 404);
         $currentRound = DB::table('approvals')->where('event_id', $id)->max('round') ?? 0;
         $approvals = DB::table('approvals as a')
             ->leftJoin('users as u', 'u.id', '=', 'a.decided_by')
@@ -308,9 +319,11 @@ class EventController extends Controller
         return Carbon::parse($finalEventDate, 'Africa/Addis_Ababa')->endOfDay()->isPast();
     }
 
-    public function downloadQuote($eventId, $quoteId)
+    public function downloadQuote(Request $r, int $eventId, int $quoteId): StreamedResponse
     {
-        abort_unless(DB::table('events')->where('id', $eventId)->exists(), 404);
+        $event = DB::table('events')->find($eventId);
+        abort_unless($event, 404);
+        abort_unless($this->canViewEvent($r, $event), 404);
         $quote = DB::table('quotes')->where('event_id', $eventId)->where('id', $quoteId)->first();
         abort_unless($quote && $quote->file, 404);
         abort_unless(Storage::exists($quote->file), 404);
@@ -318,26 +331,29 @@ class EventController extends Controller
         return Storage::download($quote->file);
     }
 
-    public function deleteQuote(Request $r, $eventId, $quoteId)
+    public function deleteQuote(Request $r, int $eventId, int $quoteId): RedirectResponse
     {
-        $event = DB::table('events')->find($eventId);
-        abort_unless($event, 404);
-        abort_unless($this->canManageQuotes($event, $r), 403, 'Only the Event Owner or L&D during budget review can change quotes.');
-        $quote = DB::table('quotes')->where('event_id', $eventId)->where('id', $quoteId)->first();
-        abort_unless($quote, 404);
+        $file = DB::transaction(function () use ($r, $eventId, $quoteId): ?string {
+            $event = DB::table('events')->where('id', $eventId)->lockForUpdate()->first();
+            abort_unless($event, 404);
+            abort_unless($this->canManageQuotes($event, $r), 403, 'Only the Event Owner or L&D during budget review can change quotes.');
+            $quote = DB::table('quotes')->where('event_id', $eventId)->where('id', $quoteId)->first();
+            abort_unless($quote, 404);
 
-        if ($quote->file) {
-            Storage::delete($quote->file);
+            DB::table('quotes')->where('id', $quoteId)->delete();
+
+            return $quote->file;
+        });
+        if ($file) {
+            Storage::delete($file);
         }
-        DB::table('quotes')->where('id', $quoteId)->delete();
 
         return back()->with('ok', 'Quote deleted.');
     }
 
-    public function act(Request $r, $id, $action)
+    public function act(Request $r, int $id, string $action): RedirectResponse
     {
         $this->authorizeBriefManagement($r);
-        $u = $r->user();
         $e = DB::table('events')->find($id);
         abort_unless($e, 404);
         switch ($action) {
@@ -355,75 +371,8 @@ class EventController extends Controller
                     : 'Quote added successfully. Submit the brief when all required quotes are ready.';
 
                 return back()->with('ok', $message);
-            case 'submit': $this->own($id, $r);
-                abort_unless(in_array($e->status, ['Draft', 'Rejected'], true), 403, 'Only draft or rejected events can be submitted.');
-                $ev = Policy::evaluate((array) $e);
-                $n = DB::table('quotes')->where('event_id', $id)->count();
-                $block = [];
-                if (! $u->isRegularEmployee() && $n < $ev['quotes']) {
-                    $block[] = "Upload at least {$ev['quotes']} written quote(s); you have $n.";
-                }
-                if (in_array('An external provider needs a written justification.', $ev['issues'], true)) {
-                    $block[] = 'An external provider needs a written justification.';
-                }
-                if ($u->isRegularEmployee()) {
-                    $ldManagers = User::whereJsonContains('roles', 'ld_manager')->get();
-                    if ($ldManagers->isEmpty()) {
-                        $block[] = 'No L&D manager is available to review this brief.';
-                    }
-                    if ($block) {
-                        return back()->withErrors($block);
-                    }
-
-                    $round = (DB::table('approvals')->where('event_id', $id)->max('round') ?? 0) + 1;
-                    DB::transaction(function () use ($id, $round): void {
-                        DB::table('approvals')->insert([
-                            'event_id' => $id,
-                            'round' => $round,
-                            'seq' => 1,
-                            'role' => 'ld_manager',
-                            'kind' => 'brief',
-                            'status' => 'Pending',
-                            'why' => 'Initial brief and budget review',
-                        ]);
-                        DB::table('events')->where('id', $id)->update([
-                            'status' => 'Pending',
-                            'cal_status' => 'Proposed',
-                            'submitted_at' => now(),
-                            'updated_at' => now(),
-                        ]);
-                    });
-                    Notification::send($ldManagers, new EventBriefSubmittedForReview(
-                        $id,
-                        $e->title,
-                        $e->event_date,
-                        $u->name,
-                    ));
-
-                    return back()->with('ok', 'Brief submitted to L&D for budget review.');
-                }
-
-                $chain = Policy::chain((array) $e, $ev, $u->roles);
-                if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
-                    $block[] = 'No eligible approver is available for this event owner.';
-                }
-                if ($block) {
-                    return back()->withErrors($block);
-                }
-                $round = (DB::table('approvals')->where('event_id', $id)->max('round') ?? 0) + 1;
-                foreach ($chain as [$seq, $role, $kind, $why]) {
-                    DB::table('approvals')->insert([
-                        'event_id' => $id,
-                        'round' => $round,
-                        'seq' => $seq,
-                        'role' => $role,
-                        'kind' => $kind,
-                        'status' => $kind === 'inform' ? 'Informed' : 'Pending',
-                        'why' => $why,
-                    ]);
-                }
-                DB::table('events')->where('id', $id)->update(['status' => 'Pending', 'cal_status' => 'Proposed', 'submitted_at' => now(), 'level' => $ev['level']]);
-                break;
+            case 'submit':
+                return $this->submitEvent($r, (int) $id);
             case 'report': $this->own($id, $r);
                 abort_unless(
                     in_array($e->status, ['Approved', 'Completed'], true) && $this->eventHasEnded($e),
@@ -449,6 +398,105 @@ class EventController extends Controller
             case 'cancel': $this->own($id, $r);
                 DB::table('events')->where('id', $id)->update(['status' => 'Cancelled', 'cal_status' => 'Cancelled', 'cancel_cost' => $r->cancel_cost ?: 0]);
                 break;
+        }
+
+        return back()->with('ok', 'Done');
+    }
+
+    private function submitEvent(Request $request, int $eventId): RedirectResponse
+    {
+        $user = $request->user();
+        $result = DB::transaction(function () use ($eventId, $user): array {
+            $event = DB::table('events')->where('id', $eventId)->lockForUpdate()->first();
+            abort_unless($event, 404);
+            abort_unless($event->owner_id == $user->id, 403, 'Only the Event Owner can do this');
+            abort_unless(in_array($event->status, ['Draft', 'Rejected'], true), 403, 'Only draft or rejected events can be submitted.');
+
+            $evaluation = Policy::evaluate((array) $event);
+            $quoteCount = DB::table('quotes')->where('event_id', $eventId)->count();
+            $errors = [];
+            if (! $user->isRegularEmployee() && $quoteCount < $evaluation['quotes']) {
+                $errors[] = "Upload at least {$evaluation['quotes']} written quote(s); you have $quoteCount.";
+            }
+            if (in_array('An external provider needs a written justification.', $evaluation['issues'], true)) {
+                $errors[] = 'An external provider needs a written justification.';
+            }
+
+            $ldManagers = collect();
+            if ($user->isRegularEmployee()) {
+                $ldManagers = User::whereJsonContains('roles', 'ld_manager')->get();
+                if ($ldManagers->isEmpty()) {
+                    $errors[] = 'No L&D manager is available to review this brief.';
+                }
+            } else {
+                $chain = Policy::chain((array) $event, $evaluation, $user->roles);
+                if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
+                    $errors[] = 'No eligible approver is available for this event owner.';
+                }
+            }
+
+            if ($errors !== []) {
+                return ['errors' => $errors];
+            }
+
+            $round = (int) (DB::table('approvals')->where('event_id', $eventId)->max('round') ?? 0) + 1;
+            if ($user->isRegularEmployee()) {
+                DB::table('approvals')->insert([
+                    'event_id' => $eventId,
+                    'round' => $round,
+                    'seq' => 1,
+                    'role' => 'ld_manager',
+                    'kind' => 'brief',
+                    'status' => 'Pending',
+                    'why' => 'Initial brief and budget review',
+                ]);
+            } else {
+                foreach ($chain as [$seq, $role, $kind, $why]) {
+                    DB::table('approvals')->insert([
+                        'event_id' => $eventId,
+                        'round' => $round,
+                        'seq' => $seq,
+                        'role' => $role,
+                        'kind' => $kind,
+                        'status' => $kind === 'inform' ? 'Informed' : 'Pending',
+                        'why' => $why,
+                    ]);
+                }
+            }
+
+            $updated = DB::table('events')
+                ->where('id', $eventId)
+                ->whereIn('status', ['Draft', 'Rejected'])
+                ->update([
+                    'status' => 'Pending',
+                    'cal_status' => 'Proposed',
+                    'submitted_at' => now(),
+                    'updated_at' => now(),
+                    'level' => $evaluation['level'],
+                ]);
+            abort_unless($updated === 1, 403, 'This brief has already been submitted.');
+
+            return [
+                'briefReview' => $user->isRegularEmployee(),
+                'eventTitle' => $event->title,
+                'eventDate' => $event->event_date,
+                'ldManagers' => $ldManagers,
+            ];
+        });
+
+        if (isset($result['errors'])) {
+            return back()->withErrors($result['errors']);
+        }
+
+        if ($result['briefReview']) {
+            Notification::send($result['ldManagers'], new EventBriefSubmittedForReview(
+                $eventId,
+                $result['eventTitle'],
+                $result['eventDate'],
+                $user->name,
+            ));
+
+            return back()->with('ok', 'Brief submitted to L&D for budget review.');
         }
 
         return back()->with('ok', 'Done');
@@ -486,10 +534,19 @@ class EventController extends Controller
 
     private function authorizeBriefManagement(Request $request): void
     {
-        abort_unless(! $request->user()->hasAny(['event']), 403, 'Event coordinators have read-only access.');
+        abort_unless(! $request->user()->hasAny(['event', 'system_admin']), 403, 'This role has read-only access to event briefs.');
     }
 
-    public function calendar(Request $r)
+    private function canViewEvent(Request $request, object $event): bool
+    {
+        $user = $request->user();
+
+        return $user->hasAny(self::EVENT_VIEW_ROLES)
+            || $event->owner_id == $user->id
+            || $event->status === 'Approved';
+    }
+
+    public function calendar(Request $r): View
     {
         $eventsQuery = DB::table('events');
         if ($r->user()->hasAny(['event'])) {
@@ -511,10 +568,26 @@ class EventController extends Controller
         }
         $ev = $ev->sortBy(fn ($event) => $event->calendar_date.' '.$event->start_time)->values();
         $clash = [];
-        foreach ($ev as $i => $a) {
-            foreach ($ev->slice($i + 1) as $b) {
-                if ($a->calendar_date == $b->calendar_date && $a->id != $b->id && $a->venue_name && $a->venue_name == $b->venue_name && ($a->start_time ?? '') < ($b->end_time ?? '24') && ($b->start_time ?? '') < ($a->end_time ?? '24')) {
-                    $clash[] = "{$a->title} and {$b->title} overlap at {$a->venue_name}. The first-approved event keeps the slot; L&D will tell the later owner.";
+        $eventsByDate = $ev->filter(fn ($event) => $event->venue_name)->groupBy('calendar_date');
+        foreach ($eventsByDate as $eventsOnDate) {
+            foreach ($eventsOnDate->groupBy('venue_name') as $eventsAtVenue) {
+                $eventsAtVenue = $eventsAtVenue->sortBy(fn ($event) => $event->start_time ?? '')->values()->all();
+                $eventCount = count($eventsAtVenue);
+                for ($index = 0; $index < $eventCount; $index++) {
+                    $event = $eventsAtVenue[$index];
+                    $eventEndTime = $event->end_time ?? '24';
+                    for ($candidateIndex = $index + 1; $candidateIndex < $eventCount; $candidateIndex++) {
+                        $nextEvent = $eventsAtVenue[$candidateIndex];
+                        $nextStartTime = $nextEvent->start_time ?? '';
+                        if ($nextStartTime >= $eventEndTime) {
+                            break;
+                        }
+                        if ($event->id != $nextEvent->id
+                            && $nextStartTime < ($event->end_time ?? '24')
+                            && ($event->start_time ?? '') < ($nextEvent->end_time ?? '24')) {
+                            $clash[] = "{$event->title} and {$nextEvent->title} overlap at {$event->venue_name}. The first-approved event keeps the slot; L&D will tell the later owner.";
+                        }
+                    }
                 }
             }
         }

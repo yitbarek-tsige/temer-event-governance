@@ -27,6 +27,13 @@
     </div>
 </div>
 @empty<p class="muted">No briefs waiting for L&D budget review.</p>@endforelse
+@if($briefRows->hasPages())
+<div>
+    @if($briefRows->previousPageUrl())<a class="button-link" href="{{ $briefRows->previousPageUrl() }}">Previous briefs</a>@endif
+    <span class="muted">Page {{ $briefRows->currentPage() }} of {{ $briefRows->lastPage() }}</span>
+    @if($briefRows->nextPageUrl())<a class="button-link" href="{{ $briefRows->nextPageUrl() }}">More briefs</a>@endif
+</div>
+@endif
 
 <h3>Your input requested</h3>
 @forelse($consultRows as $x)
@@ -50,6 +57,13 @@
     </div>
 </div>
 @empty<p class="muted">No consultations waiting for your input.</p>@endforelse
+@if($consultRows->hasPages())
+<div>
+    @if($consultRows->previousPageUrl())<a class="button-link" href="{{ $consultRows->previousPageUrl() }}">Previous consultations</a>@endif
+    <span class="muted">Page {{ $consultRows->currentPage() }} of {{ $consultRows->lastPage() }}</span>
+    @if($consultRows->nextPageUrl())<a class="button-link" href="{{ $consultRows->nextPageUrl() }}">More consultations</a>@endif
+</div>
+@endif
 
 <h3>Needs your decision</h3>
 @forelse($approvalRows as $x)
@@ -76,4 +90,11 @@
     </div>
 </div>
 @empty<p class="muted">No active approval decisions are waiting for you.</p>@endforelse
+@if($approvalRows->hasPages())
+<div>
+    @if($approvalRows->previousPageUrl())<a class="button-link" href="{{ $approvalRows->previousPageUrl() }}">Previous decisions</a>@endif
+    <span class="muted">Page {{ $approvalRows->currentPage() }} of {{ $approvalRows->lastPage() }}</span>
+    @if($approvalRows->nextPageUrl())<a class="button-link" href="{{ $approvalRows->nextPageUrl() }}">More decisions</a>@endif
+</div>
+@endif
 @endsection

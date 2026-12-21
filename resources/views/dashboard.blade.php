@@ -36,6 +36,13 @@
 @empty
 <p class="muted">No events yet.</p>
 @endforelse
+@if($eventRequests->hasPages())
+<div>
+    @if($eventRequests->previousPageUrl())<a class="button-link" href="{{ $eventRequests->previousPageUrl() }}">Previous events</a>@endif
+    <span class="muted">Page {{ $eventRequests->currentPage() }} of {{ $eventRequests->lastPage() }}</span>
+    @if($eventRequests->nextPageUrl())<a class="button-link" href="{{ $eventRequests->nextPageUrl() }}">More events</a>@endif
+</div>
+@endif
 </div>
 @else
 <h2>Dashboard</h2>

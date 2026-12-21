@@ -8,6 +8,7 @@ use Database\Seeders\DatabaseSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 class EventControllerTest extends TestCase
@@ -313,6 +314,8 @@ class EventControllerTest extends TestCase
 
         $this->actingAs($user)->post("/events/{$eventId}/submit")->assertRedirect();
         Notification::assertSentTo(User::where('email', 'ld@temer.et')->firstOrFail(), EventBriefSubmittedForReview::class);
+        $this->actingAs($user)->post("/events/{$eventId}/submit")->assertForbidden();
+        $this->assertSame(1, DB::table('approvals')->where('event_id', $eventId)->where('kind', 'brief')->count());
         $this->actingAs($user)->get("/events/{$eventId}")
             ->assertOk()
             ->assertSee('Approval activity')
@@ -344,6 +347,63 @@ class EventControllerTest extends TestCase
             ->assertSee('Budget holder')
             ->assertSee('Operations')
             ->assertSee('Business');
+    }
+
+    public function test_employee_cannot_open_another_owners_pending_event_but_can_open_their_own(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $eventId = DB::table('events')->value('id');
+        $employee = User::where('email', 'emp@temer.et')->firstOrFail();
+        $owner = User::create([
+            'name' => 'Another employee',
+            'email' => 'another.employee@temer.et',
+            'password' => 'password',
+            'roles' => ['employee'],
+            'department' => 'Sales',
+        ]);
+        DB::table('events')->where('id', $eventId)->update([
+            'owner_id' => $owner->id,
+            'status' => 'Pending',
+        ]);
+
+        $this->actingAs($employee)->get("/events/{$eventId}")->assertNotFound();
+        $this->actingAs($owner)->get("/events/{$eventId}")->assertOk();
+    }
+
+    public function test_employee_cannot_download_a_quote_for_an_unapproved_event_they_cannot_view(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        Storage::fake('local');
+        $eventId = DB::table('events')->value('id');
+        $employee = User::where('email', 'emp@temer.et')->firstOrFail();
+        $owner = User::create([
+            'name' => 'Another employee',
+            'email' => 'another.employee@temer.et',
+            'password' => 'password',
+            'roles' => ['employee'],
+            'department' => 'Sales',
+        ]);
+        DB::table('events')->where('id', $eventId)->update([
+            'owner_id' => $owner->id,
+            'status' => 'Pending',
+        ]);
+        Storage::disk('local')->put('quotes/private.pdf', 'private quote');
+        $quoteId = DB::table('quotes')->insertGetId([
+            'event_id' => $eventId,
+            'vendor' => 'Private vendor',
+            'amount' => 100,
+            'file' => 'quotes/private.pdf',
+        ]);
+
+        $this->actingAs($employee)
+            ->get("/events/{$eventId}/quotes/{$quoteId}/download")
+            ->assertNotFound();
+
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Approved']);
+
+        $this->actingAs($employee)
+            ->get("/events/{$eventId}/quotes/{$quoteId}/download")
+            ->assertOk();
     }
 
     public function test_event_with_quote_requirement_mentions_quotes_in_save_message(): void

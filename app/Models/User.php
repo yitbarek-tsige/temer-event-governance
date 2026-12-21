@@ -26,6 +26,6 @@ class User extends Authenticatable
     public function isRegularEmployee(): bool
     {
         return $this->hasAny(['employee'])
-            && ! $this->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event']);
+            && ! $this->hasAny(['dept_head', 'ld_manager', 'pc_director', 'csco', 'coo', 'event', 'system_admin']);
     }
 }

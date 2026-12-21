@@ -141,6 +141,69 @@ class DashboardControllerTest extends TestCase
             ->assertDontSee('Draft preparation event');
     }
 
+    public function test_event_lists_and_event_dashboard_are_paginated(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+        $eventUser = User::where('email', 'event@temer.et')->firstOrFail();
+        for ($index = 1; $index <= 26; $index++) {
+            $this->createEvent($owner->id, "Coordinator pagination event {$index}", 'Draft');
+        }
+
+        $dashboard = $this->actingAs($eventUser)->get('/')->assertOk()->viewData('eventRequests');
+        $this->assertCount(25, $dashboard);
+        $this->assertTrue($dashboard->hasMorePages());
+
+        $secondDashboardPage = $this->actingAs($eventUser)->get('/?page=2')->assertOk()->viewData('eventRequests');
+        $this->assertCount(2, $secondDashboardPage);
+
+        $events = $this->actingAs($eventUser)->get('/events')->assertOk()->viewData('events');
+        $this->assertCount(25, $events);
+        $this->assertTrue($events->hasMorePages());
+    }
+
+    public function test_calendar_clash_detection_only_compares_events_at_the_same_venue_and_date(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $owner = User::where('email', 'emp@temer.et')->firstOrFail();
+        $calendarUser = User::where('email', 'head@temer.et')->firstOrFail();
+        $eventDate = '2027-05-01';
+        $originalEventId = DB::table('events')->value('id');
+        DB::table('events')->where('id', $originalEventId)->update([
+            'title' => 'Calendar original',
+            'event_date' => $eventDate,
+            'start_time' => '09:00:00',
+            'end_time' => '11:00:00',
+            'venue_name' => 'Main Hall',
+        ]);
+        $overlapId = $this->createEvent($owner->id, 'Calendar overlap', 'Approved');
+        $otherVenueId = $this->createEvent($owner->id, 'Different venue', 'Approved');
+        $otherDateId = $this->createEvent($owner->id, 'Different date', 'Approved');
+        DB::table('events')->where('id', $overlapId)->update([
+            'event_date' => $eventDate,
+            'start_time' => '10:00:00',
+            'end_time' => '12:00:00',
+            'venue_name' => 'Main Hall',
+        ]);
+        DB::table('events')->where('id', $otherVenueId)->update([
+            'event_date' => $eventDate,
+            'start_time' => '10:00:00',
+            'end_time' => '12:00:00',
+            'venue_name' => 'Another Hall',
+        ]);
+        DB::table('events')->where('id', $otherDateId)->update([
+            'event_date' => '2027-05-02',
+            'start_time' => '10:00:00',
+            'end_time' => '12:00:00',
+            'venue_name' => 'Main Hall',
+        ]);
+
+        $clashes = $this->actingAs($calendarUser)->get('/calendar')->assertOk()->viewData('clash');
+
+        $this->assertCount(1, $clashes);
+        $this->assertStringContainsString('Calendar original and Calendar overlap overlap at Main Hall', $clashes[0]);
+    }
+
     public function test_employee_only_sees_their_own_and_approved_events(): void
     {
         $this->seed(DatabaseSeeder::class);

@@ -8,10 +8,11 @@ use App\Services\Policy;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class ApprovalController extends Controller
 {
-    public function inbox(Request $r)
+    public function inbox(Request $r): View
     {
         $u = $r->user();
         $currentRounds = DB::table('approvals')->select('event_id', DB::raw('MAX(round) as round'))->groupBy('event_id');
@@ -20,8 +21,9 @@ class ApprovalController extends Controller
             ->select('a.*', 'e.title', 'e.level', 'e.event_date', 'e.total_cost', 'e.budget_holder', 'e.cost_per_head')
             ->orderBy('e.event_date')
             ->orderBy('e.id');
-        $briefRows = $baseQuery()->where('a.kind', 'brief')->get();
-        $consultRows = $baseQuery()->where('a.kind', 'consult')->get();
+        $inboxColumns = ['a.*', 'e.title', 'e.level', 'e.event_date', 'e.total_cost', 'e.budget_holder', 'e.cost_per_head'];
+        $briefRows = $baseQuery()->where('a.kind', 'brief')->paginate(25, $inboxColumns, 'brief_page');
+        $consultRows = $baseQuery()->where('a.kind', 'consult')->paginate(25, $inboxColumns, 'consult_page');
         $approvalRows = $baseQuery()->where('a.kind', 'approve')
             ->whereNotExists(function ($query) {
                 $query->selectRaw('1')
@@ -31,61 +33,56 @@ class ApprovalController extends Controller
                     ->where('pending_consults.kind', 'consult')
                     ->where('pending_consults.status', 'Pending');
             })
-            ->get();
+            ->paginate(25, $inboxColumns, 'approval_page');
 
         return view('inbox', compact('briefRows', 'consultRows', 'approvalRows'));
     }
 
-    public function respond(Request $r, $id)
+    public function respond(Request $r, int $id): RedirectResponse
     {
-        $approval = DB::table('approvals')->find($id);
-        abort_unless($approval, 404);
-        $event = DB::table('events')->find($approval->event_id);
-        abort_unless($event, 404);
-        $currentRound = DB::table('approvals')->where('event_id', $event->id)->max('round');
-        abort_unless($event->status === 'Pending' && $approval->round == $currentRound && $approval->kind === 'consult' && $approval->status === 'Pending' && $r->user()->hasAny([$approval->role]) && $event->owner_id != $r->user()->id, 403, 'Not your consultation to respond to.');
-
+        $approvalReference = DB::table('approvals')->find($id);
+        abort_unless($approvalReference, 404);
         $data = $r->validate(['comment' => 'required|string|max:2000']);
-        DB::table('approvals')->where('id', $approval->id)->update([
-            'status' => 'Responded',
-            'decided_by' => $r->user()->id,
-            'decided_at' => now(),
-            'note' => $data['comment'],
-        ]);
+        DB::transaction(function () use ($r, $id, $data, $approvalReference): void {
+            $event = DB::table('events')->where('id', $approvalReference->event_id)->lockForUpdate()->first();
+            abort_unless($event, 404);
+            $approval = DB::table('approvals')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($approval, 404);
+            $currentRound = DB::table('approvals')->where('event_id', $event->id)->max('round');
+            abort_unless(
+                $event->status === 'Pending'
+                    && $approval->round == $currentRound
+                    && $approval->kind === 'consult'
+                    && $approval->status === 'Pending'
+                    && $r->user()->hasAny([$approval->role])
+                    && $event->owner_id != $r->user()->id,
+                403,
+                'Not your consultation to respond to.'
+            );
+
+            $decisionData = [
+                'status' => 'Responded',
+                'decided_by' => $r->user()->id,
+                'decided_at' => now(),
+                'note' => $data['comment'],
+            ];
+            $updated = DB::table('approvals')->where('id', $approval->id)->where('status', 'Pending')->update($decisionData);
+            abort_unless($updated === 1, 403, 'This consultation has already been answered.');
+        });
 
         return back()->with('ok', 'Comment sent.');
     }
 
-    public function decide(Request $r, $id)
+    public function decide(Request $r, int $id): RedirectResponse
     {
-        $approval = DB::table('approvals')->find($id);
-        abort_unless($approval, 404);
-        $event = DB::table('events')->find($approval->event_id);
-        abort_unless($event, 404);
-        $currentRound = DB::table('approvals')->where('event_id', $event->id)->max('round');
-        $hasPendingConsultations = DB::table('approvals')
-            ->where('event_id', $event->id)
-            ->where('round', $approval->round)
-            ->where('kind', 'consult')
-            ->where('status', 'Pending')
-            ->exists();
-        abort_unless(
-            $event->status === 'Pending'
-                && $approval->round == $currentRound
-                && in_array($approval->kind, ['approve', 'brief'], true)
-                && $approval->status === 'Pending'
-                && ($approval->kind === 'brief' || ! $hasPendingConsultations)
-                && $r->user()->hasAny([$approval->role])
-                && $event->owner_id != $r->user()->id,
-            403,
-            'Not yours to decide.'
-        );
+        $approvalReference = DB::table('approvals')->find($id);
+        abort_unless($approvalReference, 404);
 
         $rules = [
             'approve' => 'required|boolean',
             'note' => 'nullable|required_if:approve,0|string|max:2000',
         ];
-        if ($approval->kind === 'brief') {
+        if ($approvalReference->kind === 'brief') {
             $rules += [
                 'budget_holder' => 'nullable|required_if:approve,1|string|max:255',
                 'total_cost' => 'nullable|required_if:approve,1|numeric|min:0',
@@ -96,27 +93,74 @@ class ApprovalController extends Controller
             $rules,
             ['note.required_if' => 'A rejection reason is required.'],
         );
-        $approved = $r->boolean('approve');
-        if ($approved && $approval->kind === 'brief') {
-            return $this->approveBriefReview($r, $event, $approval, $data, $currentRound);
-        }
 
-        DB::table('approvals')->where('id', $id)->update([
-            'status' => $approved ? 'Approved' : 'Rejected',
-            'decided_by' => $r->user()->id,
-            'decided_at' => now(),
-            'note' => $data['note'] ?? null,
-        ]);
-        if (! $approved) {
-            DB::table('events')->where('id', $event->id)->update(['status' => 'Rejected']);
-        } elseif (! DB::table('approvals')->where('event_id', $event->id)->where('round', $currentRound)->where('kind', 'approve')->where('status', '!=', 'Approved')->exists()) {
-            DB::table('events')->where('id', $event->id)->update(['status' => 'Approved', 'cal_status' => 'Approved', 'approved_at' => now()]);
+        $eventId = (int) $approvalReference->event_id;
+        $result = DB::transaction(function () use ($r, $id, $data, $eventId): ?array {
+            $event = DB::table('events')->where('id', $eventId)->lockForUpdate()->first();
+            abort_unless($event, 404);
+            $approval = DB::table('approvals')->where('id', $id)->lockForUpdate()->first();
+            abort_unless($approval, 404);
+            $currentRound = (int) (DB::table('approvals')->where('event_id', $event->id)->max('round') ?? 0);
+            $hasPendingConsultations = DB::table('approvals')
+                ->where('event_id', $event->id)
+                ->where('round', $approval->round)
+                ->where('kind', 'consult')
+                ->where('status', 'Pending')
+                ->exists();
+
+            abort_unless(
+                $event->status === 'Pending'
+                    && $approval->round == $currentRound
+                    && in_array($approval->kind, ['approve', 'brief'], true)
+                    && $approval->status === 'Pending'
+                    && ($approval->kind === 'brief' || ! $hasPendingConsultations)
+                    && $r->user()->hasAny([$approval->role])
+                    && $event->owner_id != $r->user()->id,
+                403,
+                'Not yours to decide.'
+            );
+
+            $approved = $r->boolean('approve');
+            if ($approved && $approval->kind === 'brief') {
+                return $this->approveBriefReview($r, $event, $approval, $data, $currentRound);
+            }
+
+            $decisionData = [
+                'status' => $approved ? 'Approved' : 'Rejected',
+                'decided_by' => $r->user()->id,
+                'decided_at' => now(),
+                'note' => $data['note'] ?? null,
+            ];
+            $updated = DB::table('approvals')
+                ->where('id', $approval->id)
+                ->where('status', 'Pending')
+                ->update($decisionData);
+            abort_unless($updated === 1, 403, 'This approval has already been decided.');
+
+            if (! $approved) {
+                DB::table('events')->where('id', $event->id)->where('status', 'Pending')->update(['status' => 'Rejected']);
+            } elseif (! DB::table('approvals')->where('event_id', $event->id)->where('round', $currentRound)->where('kind', 'approve')->where('status', '!=', 'Approved')->exists()) {
+                DB::table('events')->where('id', $event->id)->where('status', 'Pending')->update([
+                    'status' => 'Approved',
+                    'cal_status' => 'Approved',
+                    'approved_at' => now(),
+                ]);
+            }
+
+            return null;
+        });
+
+        if (isset($result['error'])) {
+            return back()->withErrors([$result['field'] => $result['error']]);
+        }
+        if (isset($result['ok'])) {
+            return back()->with('ok', $result['ok']);
         }
 
         return back();
     }
 
-    private function approveBriefReview(Request $request, object $event, object $approval, array $data, int $currentRound): RedirectResponse
+    private function approveBriefReview(Request $request, object $event, object $approval, array $data, int $currentRound): array
     {
         $budget = [
             'budget_holder' => $data['budget_holder'],
@@ -150,9 +194,10 @@ class ApprovalController extends Controller
         if ($quoteCount < $requiredQuotes) {
             DB::table('events')->where('id', $event->id)->update($eventUpdates);
 
-            return back()->withErrors([
-                'total_cost' => "Upload at least {$requiredQuotes} written quote(s) before L&D can approve this budget; {$quoteCount} are attached.",
-            ]);
+            return [
+                'field' => 'total_cost',
+                'error' => "Upload at least {$requiredQuotes} written quote(s) before L&D can approve this budget; {$quoteCount} are attached.",
+            ];
         }
 
         $owner = User::findOrFail($event->owner_id);
@@ -160,34 +205,37 @@ class ApprovalController extends Controller
         if (! collect($chain)->contains(fn ($step) => $step[2] === 'approve')) {
             DB::table('events')->where('id', $event->id)->update($eventUpdates);
 
-            return back()->withErrors(['No eligible approver is available for this event owner.']);
+            return ['field' => 'approve', 'error' => 'No eligible approver is available for this event owner.'];
         }
 
-        DB::transaction(function () use ($request, $event, $approval, $eventUpdates, $chain, $currentRound): void {
-            DB::table('approvals')->where('id', $approval->id)->update([
-                'status' => 'Approved',
-                'decided_by' => $request->user()->id,
-                'decided_at' => now(),
-                'note' => $request->input('note'),
+        $approvalData = [
+            'status' => 'Approved',
+            'decided_by' => $request->user()->id,
+            'decided_at' => now(),
+            'note' => $request->input('note'),
+        ];
+        $updated = DB::table('approvals')
+            ->where('id', $approval->id)
+            ->where('status', 'Pending')
+            ->update($approvalData);
+        abort_unless($updated === 1, 403, 'This brief review has already been decided.');
+        foreach ($chain as [$seq, $role, $kind, $why]) {
+            DB::table('approvals')->insert([
+                'event_id' => $event->id,
+                'round' => $currentRound + 1,
+                'seq' => $seq,
+                'role' => $role,
+                'kind' => $kind,
+                'status' => $kind === 'inform' ? 'Informed' : 'Pending',
+                'why' => $why,
             ]);
-            foreach ($chain as [$seq, $role, $kind, $why]) {
-                DB::table('approvals')->insert([
-                    'event_id' => $event->id,
-                    'round' => $currentRound + 1,
-                    'seq' => $seq,
-                    'role' => $role,
-                    'kind' => $kind,
-                    'status' => $kind === 'inform' ? 'Informed' : 'Pending',
-                    'why' => $why,
-                ]);
-            }
-            DB::table('events')->where('id', $event->id)->update($eventUpdates + [
-                'status' => 'Pending',
-                'cal_status' => 'Proposed',
-                'updated_at' => now(),
-            ]);
-        });
+        }
+        DB::table('events')->where('id', $event->id)->where('status', 'Pending')->update($eventUpdates + [
+            'status' => 'Pending',
+            'cal_status' => 'Proposed',
+            'updated_at' => now(),
+        ]);
 
-        return back()->with('ok', "Budget saved. The brief is now in the Level {$evaluation['level']} approval workflow.");
+        return ['ok' => 'Budget saved. The brief is now in the Level '.$evaluation['level'].' approval workflow.'];
     }
 }

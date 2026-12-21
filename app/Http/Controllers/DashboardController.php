@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Services\EventSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\View\View;
 
 class DashboardController extends Controller
 {
-    public function index(Request $r)
+    public function index(Request $r): View
     {
         $u = $r->user();
         $upcomingStart = now()->toDateString();
@@ -47,7 +48,7 @@ class DashboardController extends Controller
                     ->select('e.*', 'o.name as owner')
                     ->orderBy('e.event_date')
                     ->orderBy('e.id')
-                    ->get(),
+                    ->paginate(25),
             ]);
         }
 
@@ -91,7 +92,7 @@ class DashboardController extends Controller
                     });
             })->count(),
             'waitingItems' => $waitingItems,
-            'eventNotifications' => $u->hasAny(['csco', 'ld_manager']) ? $u->unreadNotifications()->latest()->get() : collect(),
+            'eventNotifications' => $u->hasAny(['csco', 'ld_manager']) ? $u->unreadNotifications()->latest()->limit(10)->get() : collect(),
             'mine' => DB::table('events')->where('owner_id', $u->id)->orderByDesc('id')->limit(5)->get()];
 
         return view('dashboard', ['eventRole' => false, 'employeeRole' => $employeeRole] + $d);

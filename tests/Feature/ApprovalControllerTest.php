@@ -181,6 +181,14 @@ class ApprovalControllerTest extends TestCase
             'total_cost' => 20000,
         ])->assertRedirect();
 
+        $approvalCount = DB::table('approvals')->where('event_id', $eventId)->count();
+        $this->actingAs($ldManager)->post("/approvals/{$briefReview->id}", [
+            'approve' => '1',
+            'budget_holder' => 'Sales',
+            'total_cost' => 20000,
+        ])->assertForbidden();
+        $this->assertSame($approvalCount, DB::table('approvals')->where('event_id', $eventId)->count());
+
         $this->assertDatabaseHas('approvals', [
             'event_id' => $eventId,
             'role' => 'ld_manager',
@@ -422,6 +430,42 @@ class ApprovalControllerTest extends TestCase
             'status' => 'Approved',
             'decided_by' => $ccso->id,
         ]);
+    }
+
+    public function test_approval_inbox_uses_separate_paged_results(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $ldManager = User::where('email', 'ld@temer.et')->firstOrFail();
+        $template = (array) DB::table('events')->first();
+        $eventId = $template['id'];
+        unset($template['id']);
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Pending']);
+
+        for ($index = 0; $index < 26; $index++) {
+            $approvalEventId = $index === 0
+                ? $eventId
+                : DB::table('events')->insertGetId(array_merge($template, [
+                    'title' => "Inbox pagination event {$index}",
+                    'status' => 'Pending',
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ]));
+            DB::table('approvals')->insert([
+                'event_id' => $approvalEventId,
+                'round' => 1,
+                'seq' => 1,
+                'role' => 'ld_manager',
+                'kind' => 'approve',
+                'status' => 'Pending',
+            ]);
+        }
+
+        $firstPage = $this->actingAs($ldManager)->get('/inbox')->assertOk()->viewData('approvalRows');
+        $this->assertCount(25, $firstPage);
+        $this->assertTrue($firstPage->hasMorePages());
+
+        $secondPage = $this->actingAs($ldManager)->get('/inbox?approval_page=2')->assertOk()->viewData('approvalRows');
+        $this->assertCount(1, $secondPage);
     }
 
     public function test_approval_activity_timestamps_are_displayed_in_addis_ababa_time(): void

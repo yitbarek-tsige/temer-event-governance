@@ -187,4 +187,40 @@ class ReportsControllerTest extends TestCase
         $employee = User::where('email', 'emp@temer.et')->firstOrFail();
         $this->actingAs($employee)->get('/reports')->assertForbidden();
     }
+
+    public function test_completed_reports_are_paginated(): void
+    {
+        $this->seed(DatabaseSeeder::class);
+        $template = (array) DB::table('events')->first();
+        $eventId = $template['id'];
+        unset($template['id']);
+        DB::table('events')->where('id', $eventId)->update(['status' => 'Completed']);
+        $reportData = [
+            'attendance' => 10,
+            'no_shows' => 1,
+            'actual_cost' => 15000,
+            'outcome_measure' => 'Attendance',
+            'created_at' => now(),
+            'updated_at' => now(),
+        ];
+        DB::table('reports')->insert($reportData + ['event_id' => $eventId]);
+
+        for ($index = 1; $index <= 25; $index++) {
+            $clonedEventId = DB::table('events')->insertGetId(array_merge($template, [
+                'title' => "Completed report pagination event {$index}",
+                'status' => 'Completed',
+                'created_at' => now(),
+                'updated_at' => now(),
+            ]));
+            DB::table('reports')->insert($reportData + ['event_id' => $clonedEventId]);
+        }
+
+        $ldManager = User::where('email', 'ld@temer.et')->firstOrFail();
+        $firstPage = $this->actingAs($ldManager)->get('/reports')->assertOk()->viewData('reports');
+        $this->assertCount(25, $firstPage);
+        $this->assertTrue($firstPage->hasMorePages());
+
+        $secondPage = $this->actingAs($ldManager)->get('/reports?page=2')->assertOk()->viewData('reports');
+        $this->assertCount(1, $secondPage);
+    }
 }
