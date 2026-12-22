@@ -23,4 +23,11 @@
 @empty
 <p class="muted">No completed event reports yet.</p>
 @endforelse
+@if($reports->hasPages())
+<div>
+    @if($reports->previousPageUrl())<a class="button-link" href="{{ $reports->previousPageUrl() }}">Previous reports</a>@endif
+    <span class="muted">Page {{ $reports->currentPage() }} of {{ $reports->lastPage() }}</span>
+    @if($reports->nextPageUrl())<a class="button-link" href="{{ $reports->nextPageUrl() }}">More reports</a>@endif
+</div>
+@endif
 @endsection

@@ -8,8 +8,15 @@
     <span class="row-card-side">
         <span class="lvl l{{ $e->level }}">L{{ $e->level }}</span>
         <span class="row-card-status">{{ $e->status }}</span>
-        <span class="row-card-meta">{{ $e->event_date }}</span>
+        <span class="row-card-meta">{{ $e->is_recurring ? $e->recurrence_start.' – '.$e->recurrence_end : $e->event_date }}</span>
         <span class="row-card-chevron" aria-hidden="true">›</span>
     </span>
 </a>
-@empty<p class="muted">No events yet. Anyone can start an Event Brief from New brief.</p>@endforelse @endsection
+@empty<p class="muted">No events yet.</p>@endforelse
+@if($events->hasPages())
+<div>
+    @if($events->previousPageUrl())<a class="button-link" href="{{ $events->previousPageUrl() }}">Previous</a>@endif
+    <span class="muted">Page {{ $events->currentPage() }} of {{ $events->lastPage() }}</span>
+    @if($events->nextPageUrl())<a class="button-link" href="{{ $events->nextPageUrl() }}">Next</a>@endif
+</div>
+@endif @endsection
