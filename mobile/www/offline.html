@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Temer Events — Offline</title>
+  <style>
+    :root {
+      --ink: #202b12;
+      --pine: #7b9c2c;
+      --pine-deep: #526a1c;
+      --mist: #f4f5ef;
+      --card: #ffffff;
+      --line: #dfe3d2;
+      --tx: #303821;
+      --muted: #65704f;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --mist: #171b13;
+        --card: #20261a;
+        --line: #39432c;
+        --tx: #e8ebdf;
+        --muted: #b0b99f;
+      }
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      height: 100%;
+      background: var(--mist);
+      color: var(--tx);
+      font: 16px/1.5 "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+    }
+    .wrap {
+      min-height: 100%;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(20px + env(safe-area-inset-top)) 20px calc(20px + env(safe-area-inset-bottom));
+    }
+    .card {
+      width: 100%;
+      max-width: 400px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      padding: 28px 24px;
+      text-align: center;
+      box-shadow: 0 8px 24px rgba(32, 43, 18, 0.08);
+    }
+    .logo {
+      width: 68px;
+      height: 68px;
+      object-fit: contain;
+      margin-bottom: 14px;
+    }
+    h1 {
+      margin: 0 0 8px;
+      font-size: 21px;
+    }
+    p {
+      margin: 0 0 20px;
+      color: var(--muted);
+      font-size: 14px;
+    }
+    .status {
+      display: inline-block;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      margin-bottom: 18px;
+      background: rgba(179, 147, 68, 0.16);
+      color: #8c6e22;
+    }
+    button {
+      width: 100%;
+      padding: 13px 16px;
+      border: 0;
+      border-radius: 10px;
+      background: var(--pine-deep);
+      color: #fff;
+      font: 600 15px/1.2 inherit;
+      cursor: pointer;
+    }
+    button:active { opacity: 0.9; }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <section class="card">
+      <img class="logo" src="temer-logo.png" alt="Temer Events">
+      <div class="status" id="net-status">Connection unavailable</div>
+      <h1>Unable to reach server</h1>
+      <p>Check your internet connection or verify that the Temer Events server is running, then try again.</p>
+      <button type="button" id="retry-btn">Retry connection</button>
+    </section>
+  </main>
+  <script>
+    try {
+      window.Capacitor?.Plugins?.SplashScreen?.hide();
+    } catch {}
+    const statusEl = document.getElementById('net-status');
+    const retryBtn = document.getElementById('retry-btn');
+    const updateStatus = () => {
+      statusEl.textContent = navigator.onLine ? 'Server unreachable' : 'Device offline';
+    };
+    window.addEventListener('online', updateStatus);
+    window.addEventListener('offline', updateStatus);
+    updateStatus();
+    retryBtn.addEventListener('click', () => {
+      if (window.history.length > 1) {
+        window.history.back();
+      } else {
+        window.location.reload();
+      }
+    });
+  </script>
+</body>
+</html>

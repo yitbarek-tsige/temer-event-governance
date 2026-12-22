@@ -4,9 +4,16 @@
     "type": "module",
     "scripts": {
         "build": "vite build",
-        "dev": "vite"
+        "dev": "vite",
+        "cap:sync": "npx cap sync",
+        "cap:android": "npx cap open android",
+        "cap:ios": "npx cap open ios",
+        "cap:assets": "npx capacitor-assets generate --iconBackgroundColor \"#202b12\" --iconBackgroundColorDark \"#171f10\" --splashBackgroundColor \"#202b12\" --splashBackgroundColorDark \"#171f10\"",
+        "cap:url": "node scripts/cap-set-url.mjs"
     },
     "devDependencies": {
+        "@capacitor/assets": "^4.0.0",
+        "@capacitor/cli": "^9.2.0",
         "@tailwindcss/vite": "^4.0.0",
         "concurrently": "^10.0.3",
         "laravel-vite-plugin": "^3.1",
@@ -15,5 +22,17 @@
     },
     "optionalDependencies": {
         "@laravel/multiplex": "^0.4.1"
+    },
+    "dependencies": {
+        "@capacitor/android": "^9.2.0",
+        "@capacitor/app": "^9.0.2",
+        "@capacitor/browser": "^9.0.2",
+        "@capacitor/core": "^9.2.0",
+        "@capacitor/haptics": "^9.0.0",
+        "@capacitor/ios": "^9.2.0",
+        "@capacitor/keyboard": "^9.0.0",
+        "@capacitor/network": "^9.0.2",
+        "@capacitor/splash-screen": "^9.0.2",
+        "@capacitor/status-bar": "^9.0.2"
     }
 }

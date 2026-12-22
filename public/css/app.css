@@ -786,3 +786,23 @@ th {
         transition-duration: 0.01ms !important;
     }
 }
+html.capacitor-native,
+html.capacitor-native body {
+    overscroll-behavior-y: contain;
+    -webkit-tap-highlight-color: transparent;
+}
+html.capacitor-native header,
+html.capacitor-native nav {
+    user-select: none;
+    -webkit-user-select: none;
+}
+.offline-banner {
+    margin: 0 0 12px;
+    padding: 10px 14px;
+    border-radius: 10px;
+    border: 1px solid var(--brass);
+    background: var(--brass-soft);
+    color: var(--bad);
+    font-size: 14px;
+    font-weight: 600;
+}

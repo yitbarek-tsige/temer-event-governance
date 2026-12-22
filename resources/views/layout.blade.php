@@ -6,7 +6,7 @@
 </a>
 @auth<span class="header-user">{{ auth()->user()->name }}</span>@endauth
 </header>
-<main>@if(session('ok'))<div class="ok">{{ session('ok') }}</div>@endif @foreach($errors->all() as $m)<div class="warn">{{ $m }}</div>@endforeach @yield('c')</main>
+<main><div id="cap-offline-banner" class="offline-banner" role="status" hidden>You are offline. Changes cannot be saved until your connection returns.</div>@if(session('ok'))<div class="ok">{{ session('ok') }}</div>@endif @foreach($errors->all() as $m)<div class="warn">{{ $m }}</div>@endforeach @yield('c')</main>
 @auth<nav aria-label="Main navigation">
 <a href="/">
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 10 9-7 9 7"/><path d="M5 9v11h14V9M9 20v-6h6v6"/></svg>
@@ -30,4 +30,4 @@
 <svg class="nav-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 17l5-5-5-5m5 5H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/></svg>
 <span>Sign out</span></button></form>
 </nav>@endauth
-<script src="/js/app.js"></script></body></html>
+<script src="/js/app.js"></script><script src="/js/capacitor-bridge.js"></script></body></html>
